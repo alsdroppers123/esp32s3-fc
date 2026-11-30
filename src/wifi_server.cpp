@@ -187,7 +187,7 @@ void wifiServerInit(const FcConfig& cfg) {
     k += snprintf(b + k, sizeof b - k, ",\"det\":{\"imu\":\"%s\",\"type\":%u,\"bus\":%u,\"addr\":%u,\"who\":%u,\"mag\":%d,\"scan\":[",
                   IMU_NAMES[g_imuInfo.type], g_imuInfo.type, g_imuInfo.bus, g_imuInfo.addr, g_imuInfo.whoami, g_imuInfo.mag);
     for (int i = 0; i < g_imuInfo.scanN; i++) k += snprintf(b + k, sizeof b - k, "%s%u", i ? "," : "", g_imuInfo.scan[i]);
-    k += snprintf(b + k, sizeof b - k, "],\"baro\":{\"type\":%u,\"addr\":%u}},\"running\":%d,\"imus\":[", g_baroInfo.type, g_baroInfo.addr, !def);
+    k += snprintf(b + k, sizeof b - k, "],\"baro\":{\"type\":%u,\"addr\":%u,\"seen\":%u,\"id\":%u}},\"running\":%d,\"imus\":[", g_baroInfo.type, g_baroInfo.addr, g_baroInfo.seenAddr, g_baroInfo.seenId, !def);
     for (int i = 0; i < IMU_TYPE_COUNT; i++) k += snprintf(b + k, sizeof b - k, "%s\"%s\"", i ? "," : "", IMU_NAMES[i]);
     k += snprintf(b + k, sizeof b - k, "],\"baros\":[");
     for (int i = 0; i < BARO_TYPE_COUNT; i++) k += snprintf(b + k, sizeof b - k, "%s\"%s\"", i ? "," : "", BARO_NAMES[i]);

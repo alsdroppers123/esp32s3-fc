@@ -114,10 +114,21 @@ bool baroInit(const HwConfig& hw) {
   s_ok = false; s_type = 0; s_fails = 0;
   if (hw.baro == BARO_OFF || hw.pin[F_SDA] == PIN_NONE || hw.pin[F_SCL] == PIN_NONE) return false;
   if (!imuWireStarted()) { Wire.begin(hw.pin[F_SDA], hw.pin[F_SCL], (uint32_t)hw.i2cKhz * 1000u); Wire.setTimeOut(5); }
-  for (uint8_t a : {0x76, 0x77}) {
-    if (probe(a, hw.baro)) { g_baroInfo.type = s_type; g_baroInfo.addr = a; break; }
+  for (int attempt = 0; attempt < 2 && !g_baroInfo.type; attempt++) {                              // 2nd pass: slow-starting modules
+    if (attempt) delay(30);
+    for (uint8_t a : {0x76, 0x77}) {
+      Wire.beginTransmission(a);
+      if (Wire.endTransmission() != 0) continue;                                                   // nobody home
+      uint8_t id = 0;
+      if (!g_baroInfo.seenAddr) { g_baroInfo.seenAddr = a; if (!rdN(a, 0xD0, &id, 1) || !id) rdN(a, 0x00, &id, 1); g_baroInfo.seenId = id; }
+      if (probe(a, hw.baro)) { g_baroInfo.type = s_type; g_baroInfo.addr = a; break; }
+    }
   }
-  if (!g_baroInfo.type) { Serial.println("Baro: none found (BMP280/BME280/BMP388/BMP390 expected at 0x76/0x77)"); return false; }
+  if (!g_baroInfo.type) {
+    if (g_baroInfo.seenAddr) Serial.printf("Baro: device at 0x%02X (ID 0x%02X) not accepted - wrong type selected or unsupported chip\n", g_baroInfo.seenAddr, g_baroInfo.seenId);
+    else Serial.println("Baro: none found (BMP280/BME280/BMP388/BMP390 expected at 0x76/0x77)");
+    return false;
+  }
   s_ok = true; s_addr = g_baroInfo.addr;
   Serial.printf("Baro: %s at 0x%02X\n", BARO_NAMES[s_type], s_addr);
   return true;

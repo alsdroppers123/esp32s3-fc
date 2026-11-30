@@ -10,6 +10,8 @@ struct BaroInfo {
   uint8_t type;            // BARO_* found (0 = none)
   uint8_t addr;            // I2C address
   uint8_t chipId;
+  uint8_t seenAddr;        // something answered here but was not accepted (0 = nothing answered)
+  uint8_t seenId;          // its chip ID byte
 };
 extern BaroInfo g_baroInfo;
 
