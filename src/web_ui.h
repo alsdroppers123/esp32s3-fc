@@ -97,7 +97,7 @@ button.b.pri{background:linear-gradient(135deg,#ffc44d,var(--amber))}
 
 <section id="setup" class="tab on">
 <div class="hero" id="hero"><canvas id="cv"></canvas>
-<div class="hud tl"><div class="t">Attitude</div><div class="att"><div>Roll<span id="aR">0</span></div><div>Pitch<span id="aP">0</span></div><div>Yaw<span id="aY">0</span></div></div></div>
+<div class="hud tl"><div class="t">Attitude</div><div class="att"><div>Roll<span id="aR">0</span></div><div>Pitch<span id="aP">0</span></div><div>Yaw<span id="aY">0</span></div><div id="altC" style="display:none">Alt m<span id="aA">0.0</span><em id="aV" style="font-style:normal;font-size:11px;color:var(--dim)"></em></div></div></div>
 <div class="hud tr"><div class="t">Motor output</div><div class="hmot" id="hmot"></div></div>
 <div class="badge"><span id="hstate">DISARMED</span><i></i><span id="hmode">-</span></div></div>
 <div class="dock">
@@ -143,6 +143,7 @@ button.b.pri{background:linear-gradient(135deg,#ffc44d,var(--amber))}
 <label>IMU bus<select id="hwBus"><option value=0>Auto (SPI, then I2C)</option><option value=1>I2C</option><option value=2>SPI</option></select></label>
 <label>IMU sensor<select id="hwImu"></select></label>
 <label>Sensor orientation<select id="hwAlign"></select></label>
+<label>Barometer (I2C, same SDA/SCL)<select id="hwBaro"></select></label>
 <label>I2C clock<select id="hwI2c"><option>100</option><option>400</option><option>1000</option></select></label>
 <label>SPI clock (MHz)<select id="hwSpi"><option>2</option><option>4</option><option>8</option><option>10</option><option>16</option><option>20</option></select></label>
 <label>Receiver protocol<select id="hwRxp"><option value=0>CRSF / ELRS (serial)</option><option value=1>PPM (CPPM, one wire)</option></select></label>
@@ -201,6 +202,7 @@ box.append(tbl('Rates (Betaflight type)',['RC rate','Super rate','Expo'],AX.map(
 box.append(tbl('Filters and leveling',['Value'],[['Gyro low-pass (Hz)',[num(21,20,400,5)]],['D-term low-pass (Hz)',[num(22,20,300,5)]],['RC smoothing (Hz)',[num(23,10,150,5)]],
  ['Angle strength',[num(24,1,12,.1)]],['Max angle (deg)',[num(25,10,60,1)]],['I-term limit',[num(26,50,500,10)]],['Motor idle (%)',[num(27,0,15,.5)]],['Mahony Kp',[num(29,.1,5,.1)]]]));
 box.append(tbl('Options',['Value'],[['Airmode',[chk(28)]],['Use magnetometer in yaw',[chk(30)]],['Motor output (applies after reboot)',[sel(31,['DShot300','DShot150','PWM 400 Hz (ESC 1000-2000 us)','Duty PWM 20 kHz (0-3.3 V, brushed / MOSFET)'])]],['Motor output cap (% of full)',[num(32,20,100,5)]],['Motor start point (% where it begins to spin)',[num(33,0,90,1)]]]));
+box.append(tbl('Altitude hold - switch AUX3 high (needs a BMP280 / BME280 / BMP388 / BMP390)',['Value'],[['Hover throttle (%)',[num(34,20,80,1)]],['Max climb rate (m/s)',[num(35,0.3,3,0.1)]],['Height P',[num(36,0.3,3,0.1)]],['Climb-rate P',[num(37,0.05,1,0.01)]],['Climb-rate I (learns the hover throttle)',[num(38,0,1,0.01)]]]));
 
 function rate(s,rr,su,ex){const a=Math.abs(s);if(ex>0)s=s*a*a*a*ex+s*(1-ex);if(rr>2)rr+=14.54*(rr-2);let r=200*rr*s;if(su>0)r/=Math.min(1,Math.max(.01,1-a*su));return Math.max(-1998,Math.min(1998,r))}
 function drawRates(){if(!loaded)return;const c=$('#rv'),g=c.getContext('2d'),w=c.width,h=c.height;g.clearRect(0,0,w,h);
@@ -331,6 +333,7 @@ function onTel(d){T=d;const s=d.s,armed=s[0];
  $('#loop').textContent='loop '+s[7]+'/'+s[8]+' us';
  const cs=s[5];$('#cal').textContent=cs<100?'Calibrating '+cs+'%':'Calibrate gyro + level';
  if(prevCs>=0&&prevCs<100&&cs>=100){yawOff=0;toast(cs===101?'Gyro calibrated, but the board is tilted too far (over 30 deg): roll/pitch not re-zeroed. Set it flat and try again.':'Calibrated: roll, pitch and yaw are now zero')}prevCs=cs;
+ const z=d.z||[0,0,0,0];$('#altC').style.display=z[2]?'':'none';if(z[2]){$('#aA').textContent=z[0].toFixed(2);$('#aV').textContent=(z[1]>=0?'+':'')+z[1].toFixed(1)+' m/s'+(z[3]===1?' \u00b7 ALT HOLD':z[3]===2?' \u00b7 NO BARO':'')}
  $('#aR').textContent=d.t[0].toFixed(1);$('#aP').textContent=d.t[1].toFixed(1);$('#aY').textContent=(((d.t[2]-yawOff)%360+540)%360-180).toFixed(0);
  $$('#pre li').forEach((li,i)=>li.className=(s[4]>>i&1)?'y':'');
  $('#dr').textContent=(!armed&&s[3])?'Last disarm: '+DRN[s[3]]:'';$('#mc').textContent=s[6]?'Finish mag cal':'Start mag cal';
@@ -412,13 +415,15 @@ let HW=null,HWDET=null;
 $('#hwBoard').innerHTML=BOARDS.map((b,i)=>`<option value=${i}>${b.n}</option>`).join('');
 $('#hwAlign').innerHTML=ALN.map((a,i)=>`<option value=${i}>${a}</option>`).join('');
 async function hwLoad(def){try{const j=await(await fetch('/api/hw'+(def!==undefined?'?def='+def:''))).json();
+ if(j.baros)$('#hwBaro').innerHTML=j.baros.map((n,i)=>`<option value=${i}>${n}</option>`).join('');
  if(j.imus){IMUS=j.imus;$('#hwImu').innerHTML=j.imus.map((n,i)=>`<option value=${i}>${i?n:'Auto-detect'}</option>`).join('')}
  HW=j.hw;if(def===undefined)HWDET=j.det;hwFill();if(def!==undefined)toast('Loaded '+BOARDS[HW.board].n+' defaults - review, then save')}catch(e){toast('Could not read /api/hw')}}
-function hwFill(){const h=HW;$('#hwBoard').value=h.board;$('#hwBus').value=h.bus;$('#hwImu').value=h.imu;$('#hwAlign').value=h.align;$('#hwI2c').value=h.i2c;$('#hwSpi').value=h.spi;
+function hwFill(){const h=HW;$('#hwBoard').value=h.board;$('#hwBus').value=h.bus;$('#hwImu').value=h.imu;$('#hwAlign').value=h.align;$('#hwBaro').value=h.baro||0;$('#hwI2c').value=h.i2c;$('#hwSpi').value=h.spi;
  $('#hwLed').value=h.ledt;$('#hwRxp').value=h.rxp||0;$('#hwCho').value=h.cho||0;$('#hwVs').value=h.vscale;$('#hwBi').checked=!!h.buzinv;
  const d=HWDET;if(d){const sc=d.scan.length?d.scan.map(a=>'0x'+a.toString(16).padStart(2,'0')).join(' '):'none';
   $('#det').innerHTML=d.type?`Detected <b style="color:var(--ok)">${d.imu}</b> on ${['','I2C','SPI'][d.bus]}${d.bus==1?' @ 0x'+d.addr.toString(16):''} (ID 0x${d.who.toString(16).padStart(2,'0')})${d.mag?(d.imu.indexOf('BNO')==0?' + on-chip magnetometer':' + AK8963 magnetometer'):''}<br><span style="color:var(--dim);font-size:13px">I2C devices seen at boot: ${sc}</span>`
-  :`<b style="color:var(--red)">No IMU found</b> with the current pins. <span style="color:var(--dim);font-size:13px">I2C devices seen at boot: ${sc}. Check wiring, then set the bus pins below and reboot.</span>`}
+  :`<b style="color:var(--red)">No IMU found</b> with the current pins. <span style="color:var(--dim);font-size:13px">I2C devices seen at boot: ${sc}. Check wiring, then set the bus pins below and reboot.</span>`;
+  const bt=d.baro&&d.baro.type;$('#det').insertAdjacentHTML('beforeend',bt?`<br>Barometer <b style="color:var(--ok)">${['','Off','BMP280','BME280','BMP388','BMP390'][bt]}</b> @ 0x${d.baro.addr.toString(16)}`:(HW.baro==1?'':'<br><span style="color:var(--dim);font-size:13px">No barometer found (optional - needed for altitude hold)</span>'))}
  hwDraw()}
 const pinFn=g=>{for(const [k] of FN)if(HW.pins[k]===g)return k;return ''};
 function hwDraw(){const b=BOARDS[HW.board],v=$('#hwBoardView');
@@ -440,12 +445,12 @@ function hwCheck(){const p=HW.pins,has=k=>p[k]>=0,bus=+$('#hwBus').value;
  const c=[[busOk,'IMU bus: '+(spi&&bus!=1?'SPI':i2c?'I2C':'missing')],[mot,'Motors: '+(mot?'4/4':'incomplete')],[has('rx'),'Receiver: '+(has('rx')?(['CRSF','PPM'][+$('#hwRxp').value]+' on GP'+p.rx):'web/UDP only')],
   [!dup,dup?'Pin used twice':'No conflicts'],[has('led'),'LED: '+(has('led')?'GP'+p.led:'none')],[has('vbat'),'Battery: '+(has('vbat')?'GP'+p.vbat:'none')]];
  $('#hwChk').innerHTML=c.map(([ok,t],i)=>`<span class="chip ${ok?'y':i<4?'n':''}">${t}</span>`).join('');return busOk&&mot&&!dup}
-['#hwBus','#hwImu','#hwAlign','#hwI2c','#hwSpi','#hwLed','#hwVs','#hwBi','#hwRxp','#hwCho'].forEach(id=>$(id).onchange=()=>{const h=HW;h.bus=+$('#hwBus').value;h.imu=+$('#hwImu').value;h.align=+$('#hwAlign').value;
+['#hwBus','#hwImu','#hwAlign','#hwBaro','#hwI2c','#hwSpi','#hwLed','#hwVs','#hwBi','#hwRxp','#hwCho'].forEach(id=>$(id).onchange=()=>{const h=HW;h.bus=+$('#hwBus').value;h.imu=+$('#hwImu').value;h.align=+$('#hwAlign').value;h.baro=+$('#hwBaro').value;
  h.i2c=+$('#hwI2c').value;h.spi=+$('#hwSpi').value;h.ledt=+$('#hwLed').value;h.rxp=+$('#hwRxp').value;h.cho=+$('#hwCho').value;h.vscale=+$('#hwVs').value;h.buzinv=$('#hwBi').checked?1:0;hwCheck()});
 $('#hwBoard').onchange=()=>{if(confirm('Load the default pin map for '+BOARDS[+$('#hwBoard').value].n+'?'))hwLoad(+$('#hwBoard').value);else{HW.board=+$('#hwBoard').value;hwDraw()}};
 $('#hwDef').onclick=()=>hwLoad(HW?HW.board:0);$('#hwReload').onclick=()=>hwLoad();
 async function hwSave(reboot){if(!HW)return;if(!hwCheck()&&!confirm('The pin map has problems. Save anyway?'))return;
- const f=new URLSearchParams({board:HW.board,bus:HW.bus,imu:HW.imu,align:HW.align,ledt:HW.ledt,rxp:HW.rxp||0,cho:HW.cho||0,buzinv:HW.buzinv,i2c:HW.i2c,spi:HW.spi,vscale:HW.vscale});
+ const f=new URLSearchParams({board:HW.board,bus:HW.bus,imu:HW.imu,align:HW.align,baro:HW.baro||0,ledt:HW.ledt,rxp:HW.rxp||0,cho:HW.cho||0,buzinv:HW.buzinv,i2c:HW.i2c,spi:HW.spi,vscale:HW.vscale});
  FN.forEach(([k])=>f.append(k,HW.pins[k]));
  try{const r=await fetch('/api/hw',{method:'POST',body:f}),j=await r.json();toast(j.ack||('Error: '+j.err));
   if(r.ok&&reboot)await fetch('/api/reboot',{method:'POST'})}catch(e){toast('Save failed')}}

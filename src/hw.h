@@ -44,7 +44,8 @@ struct HwConfig {
   // ---- added in v4 (older saved maps are upgraded with defaults) ----
   uint8_t  rxProto;       // RXP_CRSF / RXP_PPM
   uint8_t  chOrder;       // CHO_* : how the receiver orders roll/pitch/throttle/yaw
-  uint8_t  _r[2];
+  uint8_t  baro;          // BARO_AUTO / BARO_OFF / a specific barometer (baro.h); on the IMU I2C pins
+  uint8_t  _r;
 };
 #define HW_SIZE_V3 36     // sizeof(HwConfig) before rxProto/chOrder were added
 

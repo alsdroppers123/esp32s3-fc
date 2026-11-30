@@ -22,7 +22,7 @@ void hwDefaults(HwConfig& h, uint8_t board) {
   h.magic = HW_MAGIC; h.board = board < BOARD_COUNT ? board : (uint8_t)BOARD_GENERIC;
   h.imuBus = BUS_AUTO; h.imuType = 0; h.align = 0;
   h.i2cKhz = 400; h.spiMhz = 8; h.vbatScale = 11.0f; h.ledType = LED_NONE;
-  h.rxProto = RXP_CRSF; h.chOrder = CHO_AETR;
+  h.rxProto = RXP_CRSF; h.chOrder = CHO_AETR; h.baro = 0;
   uint8_t* p = h.pin;
   switch (h.board) {
     case BOARD_ZERO:        // 4 MB flash / 2 MB PSRAM, WS2812 on GPIO21, no USB-UART chip -> 43/44 free
@@ -53,7 +53,7 @@ bool hwGpioUsable(uint8_t g) {
 }
 
 bool hwValidate(const HwConfig& h, char* err, size_t n) {
-  if (h.board >= BOARD_COUNT || h.imuBus > BUS_SPI || h.align > 7 || h.ledType > LED_ACTIVE_LOW || h.rxProto > RXP_PPM || h.chOrder >= CHO_COUNT) {
+  if (h.board >= BOARD_COUNT || h.imuBus > BUS_SPI || h.align > 7 || h.ledType > LED_ACTIVE_LOW || h.rxProto > RXP_PPM || h.chOrder >= CHO_COUNT || h.baro >= 6) {
     snprintf(err, n, "Invalid option value"); return false;
   }
   for (int i = 0; i < F_COUNT; i++) {
@@ -84,7 +84,7 @@ void hwLoad(HwConfig& h) {
     size_t n = p.getBytesLength("hw");
     if (n == sizeof(HwConfig) || n == HW_SIZE_V3) {                    // v3 maps: keep pins, default the new fields
       memset(&h, 0, sizeof h); p.getBytes("hw", &h, n); ok = h.magic == HW_MAGIC;
-      if (n == HW_SIZE_V3) { h.rxProto = RXP_CRSF; h.chOrder = CHO_AETR; }
+      if (n == HW_SIZE_V3) { h.rxProto = RXP_CRSF; h.chOrder = CHO_AETR; h.baro = 0; }
     }
     p.end();
   }
@@ -102,8 +102,8 @@ bool hwSave(const HwConfig& h) {
 }
 
 int hwToJson(const HwConfig& h, char* b, size_t n) {
-  int k = snprintf(b, n, "{\"board\":%u,\"bus\":%u,\"imu\":%u,\"align\":%u,\"ledt\":%u,\"buzinv\":%u,\"i2c\":%u,\"spi\":%u,\"vscale\":%.2f,\"rxp\":%u,\"cho\":%u,\"pins\":{",
-                   h.board, h.imuBus, h.imuType, h.align, h.ledType, h.buzInvert, h.i2cKhz, h.spiMhz, h.vbatScale, h.rxProto, h.chOrder);
+  int k = snprintf(b, n, "{\"board\":%u,\"bus\":%u,\"imu\":%u,\"align\":%u,\"ledt\":%u,\"buzinv\":%u,\"i2c\":%u,\"spi\":%u,\"vscale\":%.2f,\"rxp\":%u,\"cho\":%u,\"baro\":%u,\"pins\":{",
+                   h.board, h.imuBus, h.imuType, h.align, h.ledType, h.buzInvert, h.i2cKhz, h.spiMhz, h.vbatScale, h.rxProto, h.chOrder, h.baro);
   for (int i = 0; i < F_COUNT && k < (int)n; i++)
     k += snprintf(b + k, n - k, "%s\"%s\":%d", i ? "," : "", HW_FN_KEYS[i], h.pin[i] == PIN_NONE ? -1 : h.pin[i]);
   if (k < (int)n) k += snprintf(b + k, n - k, "}}");

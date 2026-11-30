@@ -1,5 +1,6 @@
 #include "wifi_server.h"
 #include "imu.h"
+#include "baro.h"
 #include "web_ui.h"
 #include "fly_ui.h"
 #include "rc.h"
@@ -121,19 +122,19 @@ static void onWsEvent(AsyncWebSocket*, AsyncWebSocketClient* c, AwsEventType typ
 
 static void commTask(void*) {
   uint32_t lastClean = 0;
-  char buf[700];
+  char buf[820];
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(25));                           // 40 Hz telemetry
     if (ws.count() && ws.availableForWriteAll()) {           // drop frames rather than queue them
       Telemetry t; telGet(t);
       snprintf(buf, sizeof buf,
         "{\"t\":[%.1f,%.1f,%.1f],\"g\":[%.0f,%.0f,%.0f],\"o\":[%.3f,%.3f,%.3f],\"m\":[%.2f,%.2f,%.2f,%.2f],"
-        "\"rc\":[%u,%u,%u,%u,%u,%u,%u,%u],\"s\":[%u,%u,%u,%u,%u,%u,%u,%u,%u],\"b\":[%u,%d,%u,%u]}",
+        "\"rc\":[%u,%u,%u,%u,%u,%u,%u,%u],\"s\":[%u,%u,%u,%u,%u,%u,%u,%u,%u],\"b\":[%u,%d,%u,%u],\"z\":[%.2f,%.2f,%u,%u]}",
         t.roll, t.pitch, t.yaw, t.gyro[0], t.gyro[1], t.gyro[2], t.pid[0], t.pid[1], t.pid[2],
         t.motor[0], t.motor[1], t.motor[2], t.motor[3],
         t.rc[0], t.rc[1], t.rc[2], t.rc[3], t.rc[4], t.rc[5], t.rc[6], t.rc[7],
         t.armed, t.mode, t.rcSrc, t.disarmReason, t.preArm, t.gyroCal, t.magCal, t.loopAvgUs, t.loopMaxUs,
-        g_vbatCv, (int)g_linkRssi, g_imuInfo.type, t.failsafe);
+        g_vbatCv, (int)g_linkRssi, g_imuInfo.type, t.failsafe, t.alt, t.vz, t.baroType, t.altState);
       ws.textAll(buf);
     }
     if (millis() - lastClean > 1000) {
@@ -181,13 +182,15 @@ void wifiServerInit(const FcConfig& cfg) {
     bool def = r->hasParam("def");
     if (def) hwDefaults(h, (uint8_t)r->getParam("def")->value().toInt());
     else hwLoad(h);                                          // saved map (may differ from the running one until reboot)
-    char b[1024]; int k = snprintf(b, sizeof b, "{\"hw\":");
+    char b[1280]; int k = snprintf(b, sizeof b, "{\"hw\":");
     k += hwToJson(h, b + k, sizeof b - k);
     k += snprintf(b + k, sizeof b - k, ",\"det\":{\"imu\":\"%s\",\"type\":%u,\"bus\":%u,\"addr\":%u,\"who\":%u,\"mag\":%d,\"scan\":[",
                   IMU_NAMES[g_imuInfo.type], g_imuInfo.type, g_imuInfo.bus, g_imuInfo.addr, g_imuInfo.whoami, g_imuInfo.mag);
     for (int i = 0; i < g_imuInfo.scanN; i++) k += snprintf(b + k, sizeof b - k, "%s%u", i ? "," : "", g_imuInfo.scan[i]);
-    k += snprintf(b + k, sizeof b - k, "]},\"running\":%d,\"imus\":[", !def);
+    k += snprintf(b + k, sizeof b - k, "],\"baro\":{\"type\":%u,\"addr\":%u}},\"running\":%d,\"imus\":[", g_baroInfo.type, g_baroInfo.addr, !def);
     for (int i = 0; i < IMU_TYPE_COUNT; i++) k += snprintf(b + k, sizeof b - k, "%s\"%s\"", i ? "," : "", IMU_NAMES[i]);
+    k += snprintf(b + k, sizeof b - k, "],\"baros\":[");
+    for (int i = 0; i < BARO_TYPE_COUNT; i++) k += snprintf(b + k, sizeof b - k, "%s\"%s\"", i ? "," : "", BARO_NAMES[i]);
     snprintf(b + k, sizeof b - k, "]}");
     r->send(200, "application/json", b);
   });
@@ -199,7 +202,8 @@ void wifiServerInit(const FcConfig& cfg) {
     h.board = num("board", h.board); h.imuBus = num("bus", h.imuBus); h.imuType = num("imu", h.imuType);
     h.align = num("align", h.align); h.ledType = num("ledt", h.ledType); h.buzInvert = num("buzinv", h.buzInvert) ? 1 : 0;
     h.i2cKhz = num("i2c", h.i2cKhz); h.spiMhz = num("spi", h.spiMhz);
-    h.rxProto = num("rxp", h.rxProto); h.chOrder = num("cho", h.chOrder);
+    h.rxProto = num("rxp", h.rxProto); h.chOrder = num("cho", h.chOrder); h.baro = num("baro", h.baro);
+    if (h.baro >= BARO_TYPE_COUNT) h.baro = 0;
     if (r->hasParam("vscale", true)) h.vbatScale = r->getParam("vscale", true)->value().toFloat();
     if (h.imuType >= IMU_TYPE_COUNT) h.imuType = 0;
     for (int i = 0; i < F_COUNT; i++) { int v = num(HW_FN_KEYS[i], h.pin[i] == PIN_NONE ? -1 : h.pin[i]); h.pin[i] = (v < 0 || v > 48) ? PIN_NONE : (uint8_t)v; }

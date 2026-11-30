@@ -30,6 +30,7 @@
 
 // ============================ ENUMS ===============================
 enum { CH_ROLL = 0, CH_PITCH, CH_THR, CH_YAW, CH_ARM, CH_MODE, CH_AUX3, CH_AUX4 };   // AETR + AUX1..4
+#define CH_ALTHOLD CH_AUX3                                                                   // AUX3 high (> 1700 us) = altitude hold
 enum { MODE_ACRO = 0, MODE_ANGLE = 1, MODE_HORIZON = 2 };
 enum { DR_NONE = 0, DR_SWITCH, DR_RC_LOSS, DR_TILT, DR_IMU, DR_CMD, DR_FS_LAND };
 enum { PA_GYRO = 1, PA_LEVEL = 2, PA_THR = 4, PA_RC = 8, PA_SWITCH = 16, PA_IDLE = 32, PA_ALL = 63 };
@@ -41,7 +42,7 @@ enum { PROTO_DSHOT300 = 0, PROTO_DSHOT150 = 1, PROTO_PWM = 2, PROTO_DUTY = 3 };
 #define DUTY_PWM_BITS  10
 
 // ============================ CONFIG ==============================
-#define CFG_N     34
+#define CFG_N     39
 #define CFG_MAGIC 0xFC510003u
 
 struct FcConfig {
@@ -51,6 +52,7 @@ struct FcConfig {
   float gyroLpfHz, dtermLpfHz, rcSmoothHz;
   float angleStrength, angleMax, iTermLimit, idlePct, mahonyKp;
   float magOff[3];                 // hard-iron offsets (chip frame, uT)
+  float altHover, altClimb, altP, altVelP, altVelI;   // Altitude Hold: hover throttle %, max climb m/s, height P, climb-rate P, climb-rate I
   uint8_t airmode, magFusion, protocol, motorCapPct, motorMinPct;   // motorCapPct: output ceiling 20..100 % (0 = 100)
   // motorMinPct: output % where the motor actually starts to turn (0..90). Any command > 0 is mapped to min..100 %, so 0 stays off and the lowest step is the start point.
 };
@@ -75,6 +77,8 @@ struct Telemetry {
   uint16_t rc[8];                // microseconds
   uint8_t armed, mode, rcSrc, disarmReason, gyroCal, magCal, failsafe;
   uint16_t preArm, loopAvgUs, loopMaxUs;
+  float alt, vz;                 // fused height above the arming point (m) and vertical speed (m/s)
+  uint8_t baroType, altState;    // BARO_* detected (0 = none) / altitude hold: 0 off, 1 holding, 2 degraded (barometer lost)
 };
 void telPublish(const Telemetry& t);
 void telGet(Telemetry& t);

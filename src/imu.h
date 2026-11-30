@@ -37,6 +37,7 @@ struct ImuData {
 bool imuInit(const HwConfig& hw);       // probes the configured bus(es), configures the first sensor found
 bool imuRead(ImuData& d, bool wantMag);
 void imuUpdateAttitude(const ImuData& d, float dt, float kp, bool useMag);
+float imuVertAccel();                        // m/s^2, gravity removed, up positive (for the altitude estimator)
 void imuGetAttitude(float& rollDeg, float& pitchDeg, float& yawDeg);
 bool imuGyroCalibrated();
 void imuGyroCalStart(bool level = false);   // level=true also re-zeroes roll/pitch (board must rest flat, within 30 deg)

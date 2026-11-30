@@ -81,6 +81,8 @@ static void rotFor(uint8_t align, int8_t R[3][3]) {
   memcpy(R, T, sizeof T);
 }
 static uint8_t s_align = 0;
+static bool s_wireStarted = false;                 // the shared I2C bus was started for the IMU (the barometer reuses it)
+bool imuWireStarted() { return s_wireStarted; }
 static void buildRotation(uint8_t align) { s_align = align & 7; rotFor(s_align, s_rot); }
 static void levelLoad();
 static inline void toBody(const float c[3], float b[3]) {
@@ -457,6 +459,7 @@ bool imuInit(const HwConfig& hw) {
   }
   if (!ok && haveI2c && hw.imuBus != BUS_SPI) {
     Wire.begin(p[F_SDA], p[F_SCL], (uint32_t)hw.i2cKhz * 1000u);
+    s_wireStarted = true;
     Wire.setTimeOut(5);
     for (uint8_t a = 0x08; a < 0x78 && g_imuInfo.scanN < sizeof g_imuInfo.scan; a++) {
       Wire.beginTransmission(a);
@@ -703,7 +706,7 @@ bool imuRead(ImuData& d, bool wantMag) {
 
 // ---- attitude ----
 static float q0 = 1, q1 = 0, q2 = 0, q3 = 0;
-static float s_roll = 0, s_pitch = 0, s_yaw = 0;
+static float s_roll = 0, s_pitch = 0, s_yaw = 0, s_aUp = 0;   // s_aUp: gravity-free vertical acceleration, m/s^2 (up +), lightly filtered
 static uint32_t s_warm = 0;
 
 // Start the filter from the measured gravity (FLU body frame, g) with yaw 0.
@@ -757,6 +760,11 @@ void imuUpdateAttitude(const ImuData& d, float dt, float kp, bool useMag) {
   float n = 1.0f / sqrtf(q0 * q0 + q1 * q1 + q2 * q2 + q3 * q3);
   q0 *= n; q1 *= n; q2 *= n; q3 *= n;
 
+  {   // vertical specific force minus gravity, using the attitude we just computed (world up expressed in the body frame)
+    const float ux = 2.0f * (q1 * q3 - q0 * q2), uy = 2.0f * (q0 * q1 + q2 * q3), uz = q0 * q0 - q1 * q1 - q2 * q2 + q3 * q3;
+    const float a = (d.accFlu[0] * ux + d.accFlu[1] * uy + d.accFlu[2] * uz - 1.0f) * 9.80665f;
+    s_aUp += 0.12f * (a - s_aUp);                                              // ~20 Hz at 1 kHz: below the vibration band
+  }
   const float R2D = 57.29577951f;
   s_roll = atan2f(2.0f * (q0 * q1 + q2 * q3), 1.0f - 2.0f * (q1 * q1 + q2 * q2)) * R2D;
   float s = 2.0f * (q0 * q2 - q3 * q1); s = s > 1 ? 1 : (s < -1 ? -1 : s);
@@ -765,3 +773,4 @@ void imuUpdateAttitude(const ImuData& d, float dt, float kp, bool useMag) {
 }
 
 void imuGetAttitude(float& r, float& p, float& y) { r = s_roll; p = s_pitch; y = s_yaw; }
+float imuVertAccel() { return s_aUp; }

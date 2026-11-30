@@ -20,6 +20,7 @@ void cfgDefaults(FcConfig& c) {
   for (int i = 0; i < 3; i++) { c.rcRate[i] = 1.0f; c.superRate[i] = 0.70f; c.expo[i] = 0.0f; }
   c.gyroLpfHz = 150; c.dtermLpfHz = 80; c.rcSmoothHz = 50;
   c.angleStrength = 5.0f; c.angleMax = 45; c.iTermLimit = 300; c.idlePct = 5.5f; c.mahonyKp = 1.0f;
+  c.altHover = 45; c.altClimb = 1.0f; c.altP = 1.0f; c.altVelP = 0.25f; c.altVelI = 0.15f;
   c.airmode = 0; c.magFusion = 0; c.protocol = PROTO_DUTY; c.motorCapPct = 100; c.motorMinPct = 0;
 }
 
@@ -37,6 +38,8 @@ int cfgToArray(const FcConfig& c, float* a) {
   a[n++] = c.magFusion; a[n++] = c.protocol;                                       // 30..31
   a[n++] = c.motorCapPct ? c.motorCapPct : 100;                                    // 32
   a[n++] = c.motorMinPct;                                                          // 33
+  a[n++] = c.altHover; a[n++] = c.altClimb; a[n++] = c.altP;                       // 34..36
+  a[n++] = c.altVelP;  a[n++] = c.altVelI;                                         // 37..38
   return n;
 }
 
@@ -52,6 +55,8 @@ void cfgFromArray(FcConfig& c, const float* a) {
   c.magFusion = a[n++] > 0.5f; c.protocol = (uint8_t)cl(a[n++], 0, 3);
   c.motorCapPct = (uint8_t)(cl(a[n++], 20, 100) + 0.5f);
   c.motorMinPct = (uint8_t)(cl(a[n++], 0, 90) + 0.5f);
+  c.altHover = cl(a[n++], 20, 80); c.altClimb = cl(a[n++], 0.3f, 3.0f); c.altP = cl(a[n++], 0.3f, 3.0f);
+  c.altVelP = cl(a[n++], 0.05f, 1.0f); c.altVelI = cl(a[n++], 0.0f, 1.0f);
 }
 
 void cfgLoad(FcConfig& c) {

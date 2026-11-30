@@ -118,7 +118,7 @@ input[type=range]{width:100%;accent-color:var(--ac)}.val{float:right;color:var(-
 
 <div class="tele glass">
  <div><small>THR</small><span id="tthr">0%</span></div><div><small>ROLL</small><span id="troll">0.0</span></div>
- <div><small>PITCH</small><span id="tpit">0.0</span></div><div><small>RC</small><span id="tsrc">--</span></div>
+ <div><small>PITCH</small><span id="tpit">0.0</span></div><div id="taltc" style="display:none"><small>ALT</small><span id="talt">0.0 m</span></div><div><small>RC</small><span id="tsrc">--</span></div>
 </div>
 
 <div class="sheet" id="sheet"><div class="card glass">
@@ -135,8 +135,9 @@ input[type=range]{width:100%;accent-color:var(--ac)}.val{float:right;color:var(-
  <div class="set"><label>Throttle range around hover <span class="val" id="vrng"></span></label><input type="range" min="10" max="45" step="1" data-k="range"></div>
  <div class="set"><label>Slow speed <span class="val" id="vslow"></span></label><input type="range" min="20" max="90" step="5" data-k="slow"></div>
  <div class="set"><label>Landing time <span class="val" id="vland"></span></label><input type="range" min="2" max="8" step="0.5" data-k="land"></div>
+ <div class="set"><label>Altitude hold <small style="color:var(--dim)">(needs a barometer, Centred throttle)</small></label><div class="seg" data-k="alt"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
  <div class="set"><label>Haptics</label><div class="seg" data-k="hap"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
- <p style="color:var(--dim);font-size:12px;line-height:1.5;margin:14px 0 0">There is no altitude hold: "Centred" maps the stick around the hover throttle you set here, it does not hold height. Losing this page for 0.5 s starts a failsafe landing.</p>
+ <p style="color:var(--dim);font-size:12px;line-height:1.5;margin:14px 0 0">"Centred" maps the stick around the hover throttle you set here. With Altitude hold on (and a barometer fitted) the stick centre holds height and up/down climbs or descends. Losing this page for 0.5 s starts a failsafe landing.</p>
  <a class="lnk" href="/">Open configurator</a>
 </div>
 
@@ -147,7 +148,7 @@ input[type=range]{width:100%;accent-color:var(--ac)}.val{float:right;color:var(-
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const IC={up:'<path d="M12 19V7M6 12l6-6 6 6"/><path d="M4 21h16"/>',down:'<path d="M12 5v12M6 12l6 6 6-6"/><path d="M4 3h16"/>'};
-const DEF={smode:'2',thrm:'c',hover:45,range:25,slow:45,land:4,hap:'1',spd:0,mode:1};
+const DEF={smode:'2',thrm:'c',hover:45,range:25,slow:45,land:4,hap:'1',spd:0,mode:1,alt:'0'};
 let S=Object.assign({},DEF);try{Object.assign(S,JSON.parse(localStorage.getItem('fcfly')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('fcfly',JSON.stringify(S))}catch(e){}};
 let ws,T=null,live=false,lastMsg=0,armReq=false,phase='idle',phT=0,base=0,landFrom=0,yawZero=null;
@@ -189,13 +190,14 @@ function frame(){
  const spd=S.spd?1:S.slow/100;
  const roll=dz(ST.r.x),pitch=dz(S.smode==='2'?ST.r.y:ST.l.y),yaw=dz(ST.l.x);
  let thr=0;const hov=S.hover/100;
+ const altOn=S.alt==='1'&&S.thrm==='c'&&phase==='fly'&&!!(T&&T.z&&T.z[2]);frame.alt=altOn;   // stick centre = hold height (firmware: AUX3 high)
  if(phase==='spool'){const f=Math.min(1,(now-phT)/1400);base=hov*f;thr=S.thrm==='s'?Math.max(0,(th.y+1)/2):base;if(f>=1)phase='fly'}
  else if(phase==='land'){const f=Math.min(1,(now-phT)/(S.land*1000));thr=landFrom*(1-f);if(f>=1&&now-phT>S.land*1000+400){armReq=false;phase='idle';base=0;toast('Landed')}}
- else if(phase==='fly'){thr=S.thrm==='s'?(th.y+1)/2:base+dz(th.y)*S.range/100}
+ else if(phase==='fly'){thr=S.thrm==='s'?(th.y+1)/2:(altOn?0.5+dz(th.y)*0.5:base+dz(th.y)*S.range/100)}
  else thr=S.thrm==='s'?Math.max(0,(th.y+1)/2):0;
  thr=Math.max(0,Math.min(1,thr));frame.thr=thr;
  const us=v=>Math.round(1500+v*500);
- const ch=[us(roll*spd),us(pitch*spd),Math.round(1000+thr*1000),us(yaw*Math.max(spd,.6)),armReq?2000:1000,[2000,1000,1500][S.mode],1000,1000];
+ const ch=[us(roll*spd),us(pitch*spd),Math.round(1000+thr*1000),us(yaw*Math.max(spd,.6)),armReq?2000:1000,[2000,1000,1500][S.mode],altOn?2000:1000,1000];
  send('J '+ch.join(' '))}
 setInterval(()=>{if(!document.hidden)frame()},20);
 
@@ -205,7 +207,7 @@ function blockers(need){if(!T)return['Not connected'];const p=T.s[4],out=[];need
 function tkoBtn(){const air=armed();$('#tkoi').innerHTML=air?IC.down:IC.up;$('#tkol').textContent=air?'LAND':'TAKE OFF';$('#tko').classList.toggle('hot',air)}
 const armed=()=>T&&T.s[0]===1;
 $('#tko').onclick=()=>{
- if(armed()||phase==='spool'||phase==='fly'){if(phase!=='land'){landFrom=frame.thr||0;phase='land';phT=performance.now();toast('Landing&hellip;');buzz(30)}return}
+ if(armed()||phase==='spool'||phase==='fly'){if(phase!=='land'){landFrom=frame.alt?S.hover/100:(frame.thr||0);phase='land';phT=performance.now();toast('Landing&hellip;');buzz(30)}return}
  if(T&&(T.s[2]===1||T.s[2]===4))return toast('Your radio receiver has control.<br>Turn it off to fly from this page.');
  const b=blockers([0,1,5]);if(S.thrm==='s'&&ST[thrSide()].y>-0.9)b.push('Lower the throttle stick');
  if(b.length)return toast(b.join('<br>'),3200);
@@ -264,6 +266,7 @@ function status(){
  const r=b[1];$('#rssi').textContent=r?r+' dBm':'--';const n=!r?0:r>-55?4:r>-65?3:r>-75?2:1;$$('#sig i').forEach((x,i)=>x.classList.toggle('on',i<n));
  const v=b[0]/100;if(v>0.5){const c=Math.max(1,Math.ceil(v/4.35)),pc=Math.max(0,Math.min(1,(v/c-3.4)/0.8));
   $('#batv').textContent=v.toFixed(1)+' V';const u=$('#batu');u.style.width=pc*100+'%';u.style.background=pc<.2?'var(--bad)':pc<.4?'var(--wa)':'var(--ok)'}
+ {const z=T.z||[0,0,0,0];$('#taltc').style.display=z[2]?'':'none';if(z[2])$('#talt').textContent=z[0].toFixed(1)+' m'+(z[3]===1?' H':z[3]===2?' !':'')}
  $('#tthr').textContent=Math.round((frame.thr||0)*100)+'%';$('#troll').textContent=T.t[0].toFixed(1);$('#tpit').textContent=T.t[1].toFixed(1);
  $('#tsrc').textContent=['--','CRSF','UDP','WEB','PPM'][s[2]]||'--';
  const ban=$('#ban');

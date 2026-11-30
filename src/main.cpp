@@ -5,6 +5,8 @@
 #include "pid.h"
 #include "mixer.h"
 #include "rc.h"
+#include "baro.h"
+#include "alt.h"
 #include "wifi_server.h"
 
 volatile bool g_imuOk = false;
@@ -72,6 +74,8 @@ static void flightTask(void*) {
     imuFail = 0;
     imuUpdateAttitude(d, dt, cfg.mahonyKp, cfg.magFusion);
     float roll, pitch, yaw; imuGetAttitude(roll, pitch, yaw);
+    altUpdate(dt, imuVertAccel(), armed);                                       // height / climb-rate estimate (barometer + accelerometer)
+    if (baroPoll(millis())) altBaroSample(baroPressure());
 
     // ---------------- receiver ----------------
     uint8_t src;
@@ -126,10 +130,15 @@ static void flightTask(void*) {
     }
 
     // ---------------- PID + mixer + outputs ----------------
-    pidUpdate(cfg, dt, sp, d.rate, armed && thr > 0.05f, sat, pidOut, gyroF);
+    // Altitude Hold (AUX3 high): the throttle stick becomes a climb-rate command around the hover throttle
+    float thrOut = thr; uint8_t ahState = 0;
+    if (armed) thrOut = altHoldRun(dt, thr, rcOk && !fs && rc[CH_ALTHOLD] > 1700, roll, pitch, cfg, &ahState);
+    else altHoldReset();
+
+    pidUpdate(cfg, dt, sp, d.rate, armed && thrOut > 0.05f, sat, pidOut, gyroF);
 
     if (armed) {
-      sat = mixerRun(thr, pidOut, cfg.airmode, cfg.idlePct, motors);
+      sat = mixerRun(thrOut, pidOut, cfg.airmode, cfg.idlePct, motors);
       motorsWrite(motors);
     } else {
       benchOutputs();
@@ -143,6 +152,7 @@ static void flightTask(void*) {
       for (int i = 0; i < 4; i++) T.motor[i] = motors[i];
       for (int i = 0; i < 8; i++) T.rc[i] = rc[i];
       T.armed = armed; T.mode = mode; T.rcSrc = src; T.disarmReason = dr; T.preArm = pa;
+      T.alt = altHeight(); T.vz = altVspeed(); T.baroType = baroHealthy() ? g_baroInfo.type : 0; T.altState = ahState;
       T.gyroCal = imuCalStatus(); T.magCal = imuMagCalActive(); T.failsafe = fs;
       T.loopAvgUs = workSum / n; T.loopMaxUs = workMax;
       telPublish(T);
@@ -160,6 +170,7 @@ void setup() {
   statusInit();                                      // LED / buzzer / battery (Core 0)
 
   g_imuOk = imuInit(g_hw);
+  baroInit(g_hw);                                    // optional barometer on the same I2C pins (altitude display + hold)
   // The flight task always runs: without an IMU it can never arm, but the bench motor test still works.
   if (!g_imuOk) Serial.println("IMU init failed - arming disabled, motor test still available. Fix the IMU pins in the web UI.");
   xTaskCreatePinnedToCore(flightTask, "flight", 8192, nullptr, FLIGHT_TASK_PRIO, nullptr, FLIGHT_CORE);
