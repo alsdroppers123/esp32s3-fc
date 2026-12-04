@@ -118,7 +118,7 @@ input[type=range]{width:100%;accent-color:var(--ac)}.val{float:right;color:var(-
 
 <div class="tele glass">
  <div><small>THR</small><span id="tthr">0%</span></div><div><small>ROLL</small><span id="troll">0.0</span></div>
- <div><small>PITCH</small><span id="tpit">0.0</span></div><div id="taltc" style="display:none"><small>ALT</small><span id="talt">0.0 m</span></div><div><small>RC</small><span id="tsrc">--</span></div>
+ <div><small>PITCH</small><span id="tpit">0.0</span></div><div id="taltc" style="display:none;cursor:pointer;border-radius:8px" title="Tap: altitude hold on/off"><small id="talth">ALT HOLD OFF</small><span id="talt">0.0 m</span></div><div><small>RC</small><span id="tsrc">--</span></div>
 </div>
 
 <div class="sheet" id="sheet"><div class="card glass">
@@ -135,7 +135,7 @@ input[type=range]{width:100%;accent-color:var(--ac)}.val{float:right;color:var(-
  <div class="set"><label>Throttle range around hover <span class="val" id="vrng"></span></label><input type="range" min="10" max="45" step="1" data-k="range"></div>
  <div class="set"><label>Slow speed <span class="val" id="vslow"></span></label><input type="range" min="20" max="90" step="5" data-k="slow"></div>
  <div class="set"><label>Landing time <span class="val" id="vland"></span></label><input type="range" min="2" max="8" step="0.5" data-k="land"></div>
- <div class="set"><label>Altitude hold <small style="color:var(--dim)">(needs a barometer, Centred throttle)</small></label><div class="seg" data-k="alt"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+ <div class="set"><label>Altitude hold <small style="color:var(--dim)">(needs a barometer; also the ALT button on the screen)</small></label><div class="seg" data-k="alt"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
  <div class="set"><label>Haptics</label><div class="seg" data-k="hap"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
  <p style="color:var(--dim);font-size:12px;line-height:1.5;margin:14px 0 0">"Centred" maps the stick around the hover throttle you set here. With Altitude hold on (and a barometer fitted) the stick centre holds height and up/down climbs or descends. Losing this page for 0.5 s starts a failsafe landing.</p>
  <a class="lnk" href="/">Open configurator</a>
@@ -190,7 +190,7 @@ function frame(){
  const spd=S.spd?1:S.slow/100;
  const roll=dz(ST.r.x),pitch=dz(S.smode==='2'?ST.r.y:ST.l.y),yaw=dz(ST.l.x);
  let thr=0;const hov=S.hover/100;
- const altOn=S.alt==='1'&&S.thrm==='c'&&phase==='fly'&&!!(T&&T.z&&T.z[2]);frame.alt=altOn;   // stick centre = hold height (firmware: AUX3 high)
+ const altOn=S.alt==='1'&&phase==='fly'&&!!(T&&T.z&&T.z[2]);frame.alt=altOn;   // stick centre = hold height (firmware: AUX3 high)
  if(phase==='spool'){const f=Math.min(1,(now-phT)/1400);base=hov*f;thr=S.thrm==='s'?Math.max(0,(th.y+1)/2):base;if(f>=1)phase='fly'}
  else if(phase==='land'){const f=Math.min(1,(now-phT)/(S.land*1000));thr=landFrom*(1-f);if(f>=1&&now-phT>S.land*1000+400){armReq=false;phase='idle';base=0;toast('Landed')}}
  else if(phase==='fly'){thr=S.thrm==='s'?(th.y+1)/2:(altOn?0.5+dz(th.y)*0.5:base+dz(th.y)*S.range/100)}
@@ -246,6 +246,7 @@ $('#gear').onclick=()=>$('#drw').classList.add('show');$('#drwX').onclick=()=>$(
 function bindSettings(){
  $$('.seg').forEach(g=>{const k=g.dataset.k;const r=()=>g.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v==S[k]));r();
   g.querySelectorAll('button').forEach(b=>b.onclick=()=>{if(armed()&&(k==='smode'||k==='thrm'))return toast('Land before changing sticks');S[k]=b.dataset.v;save();r();layout()})});
+ $('#taltc').onclick=()=>{S.alt=S.alt==='1'?'0':'1';save();$$('[data-k=alt] button').forEach(b=>b.classList.toggle('on',b.dataset.v==S.alt));toast('Altitude hold '+(S.alt==='1'?'on - flip it in flight at a steady hover':'off'))};
  $$('.drawer input[type=range]').forEach(i=>{const k=i.dataset.k;i.value=S[k];const v=()=>{$('#v'+({hover:'hov',range:'rng',slow:'slow',land:'land'})[k]).textContent=k==='land'?S[k]+' s':S[k]+'%'};v();
   i.oninput=()=>{S[k]=+i.value;save();v()}})}
 bindSettings();
@@ -266,7 +267,7 @@ function status(){
  const r=b[1];$('#rssi').textContent=r?r+' dBm':'--';const n=!r?0:r>-55?4:r>-65?3:r>-75?2:1;$$('#sig i').forEach((x,i)=>x.classList.toggle('on',i<n));
  const v=b[0]/100;if(v>0.5){const c=Math.max(1,Math.ceil(v/4.35)),pc=Math.max(0,Math.min(1,(v/c-3.4)/0.8));
   $('#batv').textContent=v.toFixed(1)+' V';const u=$('#batu');u.style.width=pc*100+'%';u.style.background=pc<.2?'var(--bad)':pc<.4?'var(--wa)':'var(--ok)'}
- {const z=T.z||[0,0,0,0];$('#taltc').style.display=z[2]?'':'none';if(z[2])$('#talt').textContent=z[0].toFixed(1)+' m'+(z[3]===1?' H':z[3]===2?' !':'')}
+ {const z=T.z||[0,0,0,0];$('#taltc').style.display=z[2]?'':'none';if(z[2])$('#talt').textContent=z[0].toFixed(1)+' m'+(z[3]===1?' H':z[3]===2?' !':'');const on=S.alt==='1';$('#talth').textContent=on?(z[3]===1?'ALT HOLD ON':z[3]===2?'NO BARO':'ALT HOLD ARMED'):'ALT HOLD OFF';$('#taltc').style.background=on?'rgba(60,200,120,.25)':''}
  $('#tthr').textContent=Math.round((frame.thr||0)*100)+'%';$('#troll').textContent=T.t[0].toFixed(1);$('#tpit').textContent=T.t[1].toFixed(1);
  $('#tsrc').textContent=['--','CRSF','UDP','WEB','PPM'][s[2]]||'--';
  const ban=$('#ban');
