@@ -118,7 +118,7 @@ input[type=range]{width:100%;accent-color:var(--ac)}.val{float:right;color:var(-
 
 <div class="tele glass">
  <div><small>THR</small><span id="tthr">0%</span></div><div><small>ROLL</small><span id="troll">0.0</span></div>
- <div><small>PITCH</small><span id="tpit">0.0</span></div><div id="taltc" style="display:none;cursor:pointer;border-radius:8px" title="Tap: altitude hold on/off"><small id="talth">ALT HOLD OFF</small><span id="talt">0.0 m</span></div><div><small>RC</small><span id="tsrc">--</span></div>
+ <div><small>PITCH</small><span id="tpit">0.0</span></div><div id="taltc" style="cursor:pointer;border-radius:8px" title="Tap: altitude hold on/off"><small id="talth">ALT HOLD OFF</small><span id="talt">0.0 m</span></div><div><small>RC</small><span id="tsrc">--</span></div>
 </div>
 
 <div class="sheet" id="sheet"><div class="card glass">
@@ -267,7 +267,7 @@ function status(){
  const r=b[1];$('#rssi').textContent=r?r+' dBm':'--';const n=!r?0:r>-55?4:r>-65?3:r>-75?2:1;$$('#sig i').forEach((x,i)=>x.classList.toggle('on',i<n));
  const v=b[0]/100;if(v>0.5){const c=Math.max(1,Math.ceil(v/4.35)),pc=Math.max(0,Math.min(1,(v/c-3.4)/0.8));
   $('#batv').textContent=v.toFixed(1)+' V';const u=$('#batu');u.style.width=pc*100+'%';u.style.background=pc<.2?'var(--bad)':pc<.4?'var(--wa)':'var(--ok)'}
- {const z=T.z||[0,0,0,0];$('#taltc').style.display=z[2]?'':'none';if(z[2])$('#talt').textContent=z[0].toFixed(1)+' m'+(z[3]===1?' H':z[3]===2?' !':'');const on=S.alt==='1';$('#talth').textContent=on?(z[3]===1?'ALT HOLD ON':z[3]===2?'NO BARO':'ALT HOLD ARMED'):'ALT HOLD OFF';$('#taltc').style.background=on?'rgba(60,200,120,.25)':''}
+ {const z=T.z||[0,0,0,0];if(z[2])$('#talt').textContent=z[0].toFixed(1)+' m'+(z[3]===1?' H':z[3]===2?' !':'');else $('#talt').textContent='-- m';const on=S.alt==='1';$('#talth').textContent=on?(!z[2]?'NO BARO':z[3]===1?'ALT HOLD ON':z[3]===2?'NO BARO':'ALT HOLD ARMED'):'ALT HOLD OFF';$('#taltc').style.background=on?'rgba(60,200,120,.25)':''}
  $('#tthr').textContent=Math.round((frame.thr||0)*100)+'%';$('#troll').textContent=T.t[0].toFixed(1);$('#tpit').textContent=T.t[1].toFixed(1);
  $('#tsrc').textContent=['--','CRSF','UDP','WEB','PPM'][s[2]]||'--';
  const ban=$('#ban');
