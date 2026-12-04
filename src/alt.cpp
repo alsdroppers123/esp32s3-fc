@@ -43,42 +43,47 @@ bool  altValid()  { return s_have && (millis() - s_lastBaroMs) < 300; }
 
 // ------------------------------------------------------------ Altitude Hold
 static bool  s_on = false, s_moving = false;
-static float s_target = 0, s_I = 0, s_base = 0;       // s_base: last hover throttle the controller was using (hover setting + learned part)
+static float s_target = 0, s_I = 0, s_base = 0, s_thr0 = 0.5f;       // s_base: last hover throttle the controller was using (hover setting + learned part)
 
 void altHoldReset() { s_on = false; s_moving = false; s_I = 0; s_target = 0; s_base = 0; }
 
 float altHoldRun(float dt, float thrIn, bool req, float roll, float pitch, const FcConfig& c, uint8_t* state) {
   if (!req) { altHoldReset(); *state = 0; return thrIn; }
-  const float stick = constrain((thrIn - 0.5f) * 2.0f, -1.0f, 1.0f);
-  const float hover = c.altHover * 0.01f;
+  // The throttle position at the moment the switch is flipped is the "hold" position (bumpless engage): above it climbs,
+  // below it descends. Works for a spring-centred stick and for a normal (non-sprung) throttle alike.
+  if (!s_on && !s_moving && s_base == 0) s_thr0 = constrain(thrIn, 0.25f, 0.75f);
+  const float span = thrIn >= s_thr0 ? fmaxf(1.0f - s_thr0, 0.2f) : fmaxf(s_thr0 - 0.1f, 0.2f);
+  const float stick = constrain((thrIn - s_thr0) / span, -1.0f, 1.0f);
   const float cs = cosf(roll * 0.01745329f) * cosf(pitch * 0.01745329f);
   const float tilt = 1.0f / fmaxf(cs, 0.8f);            // thrust lost to leaning is made up here (capped at +25 %)
 
-  if (!altValid()) {                                    // barometer lost: stick centred around the hover throttle, no feedback
+  if (!altValid()) {                                    // barometer lost: keep the throttle it was holding, stick trims it a little
     s_on = false; s_I = 0; *state = 2;
-    return constrain(((s_base > 0.05f ? s_base : hover) + stick * 0.2f) * tilt, 0.0f, 0.95f);   // keep the throttle it was holding
+    if (s_base == 0) s_base = s_thr0;
+    return constrain((s_base + stick * 0.2f) * tilt, 0.0f, 0.95f);
   }
   *state = 1;
-  if (stick < -0.9f) { s_on = false; s_I = 0; return thrIn; }       // stick right down: hand the throttle back so it can land
+  if (thrIn < 0.08f) { s_on = false; s_I = 0; s_base = 0; return thrIn; }   // stick right down: hand the throttle back so it can land
 
   const float z = altHeight(), vz = altVspeed();
-  if (!s_on) { s_on = true; s_I = 0; s_target = z; s_moving = false; }
+  if (!s_on) { s_on = true; s_I = 0; s_target = z; s_moving = false; s_base = s_thr0; }
 
   const float db = 0.12f;
   float vt;
   if (fabsf(stick) < db) {
-    if (s_moving) { s_target = z; s_moving = false; }                // stick back at the centre: hold the height reached
+    if (s_moving) { s_target = z; s_moving = false; }                // stick back at the hold position: hold the height reached
     vt = constrain(c.altP * (s_target - z), -c.altClimb, c.altClimb);
   } else {
     s_moving = true;
-    const float s = (fabsf(stick) - db) / (1.0f - db);
-    vt = copysignf(s * c.altClimb, stick);
+    const float sc = (fabsf(stick) - db) / (1.0f - db);
+    vt = copysignf(sc * c.altClimb, stick);
     s_target = z;
   }
   const float ve = vt - vz;
-  s_base = hover + s_I;
-  float out = (hover + c.altVelP * ve + s_I) * tilt;
+  const float base = s_thr0 + s_I;
+  s_base = base;
+  float out = (base + c.altVelP * ve) * tilt;
   const bool sat = out > 0.95f || out < 0.05f;
-  if (!sat) s_I = constrain(s_I + c.altVelI * ve * dt, -0.2f, 0.2f);    // learns the real hover throttle (battery sag, weight)
+  if (!sat) s_I = constrain(s_I + c.altVelI * ve * dt, -0.3f, 0.3f);    // learns the real hover throttle (battery sag, weight)
   return constrain(out, 0.05f, 0.95f);
 }
