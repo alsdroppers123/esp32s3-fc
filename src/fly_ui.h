@@ -136,8 +136,10 @@ input[type=range]{width:100%;accent-color:var(--ac)}.val{float:right;color:var(-
  <div class="set"><label>Slow speed <span class="val" id="vslow"></span></label><input type="range" min="20" max="90" step="5" data-k="slow"></div>
  <div class="set"><label>Landing time <span class="val" id="vland"></span></label><input type="range" min="2" max="8" step="0.5" data-k="land"></div>
  <div class="set"><label>Altitude hold <small style="color:var(--dim)">(needs a barometer; also the ALT button on the screen)</small></label><div class="seg" data-k="alt"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+ <div class="set"><label>Gamepad <small style="color:var(--dim)" id="gpst">none detected - press a button on it</small></label><div class="seg" data-k="gp"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
  <div class="set"><label>Haptics</label><div class="seg" data-k="hap"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
  <p style="color:var(--dim);font-size:12px;line-height:1.5;margin:14px 0 0">"Centred" maps the stick around the hover throttle you set here. With Altitude hold on (and a barometer fitted) the stick centre holds height and up/down climbs or descends. Losing this page for 0.5 s starts a failsafe landing.</p>
+ <p style="color:var(--dim);font-size:12px;line-height:1.5;margin:10px 0 0">Gamepad (any controller your browser recognises, wired or Bluetooth): left / right sticks fly with the layout above (Manual throttle: the stick climbs / descends and stays put when released). A or Start = take off / land (press again to confirm the take-off prompt), B = cancel, X = flight mode, Y = slow / fast, LB = altitude hold, RB = calibrate gyro, hold Back 0.6 s = stop motors.</p>
  <a class="lnk" href="/">Open configurator</a>
 </div>
 
@@ -148,7 +150,7 @@ input[type=range]{width:100%;accent-color:var(--ac)}.val{float:right;color:var(-
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const IC={up:'<path d="M12 19V7M6 12l6-6 6 6"/><path d="M4 21h16"/>',down:'<path d="M12 5v12M6 12l6 6 6-6"/><path d="M4 3h16"/>'};
-const DEF={smode:'2',thrm:'c',hover:45,range:25,slow:45,land:4,hap:'1',spd:0,mode:1,alt:'0'};
+const DEF={smode:'2',thrm:'c',hover:45,range:25,slow:45,land:4,hap:'1',spd:0,mode:1,alt:'0',gp:'1'};
 let S=Object.assign({},DEF);try{Object.assign(S,JSON.parse(localStorage.getItem('fcfly')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('fcfly',JSON.stringify(S))}catch(e){}};
 let ws,T=null,live=false,lastMsg=0,armReq=false,phase='idle',phT=0,base=0,landFrom=0,yawZero=null;
@@ -184,8 +186,38 @@ function bindZone(z,k){
 bindZone($('#zl'),'l');bindZone($('#zr'),'r');
 const dz=v=>Math.abs(v)<0.04?0:(v-Math.sign(v)*0.04)/0.96;
 
+
+/* ---------------- gamepad (Gamepad API, standard mapping: sticks = axes 0-3, A/B/X/Y/LB/RB = buttons 0-5, Back/Start = 8/9) ---------------- */
+const gpOwn={l:false,r:false};let gpPrev=[],gpBack=0,gpName='';
+function gpStatus(){const e=$('#gpst');if(e)e.textContent=gpName?gpName.slice(0,40):'none detected - press a button on it'}
+addEventListener('gamepadconnected',e=>{gpName=e.gamepad.id.replace(/\(.*?\)/g,'').trim()||'Gamepad';gpStatus();if(S.gp==='1')toast('Gamepad connected<br>'+gpName.slice(0,40))});
+addEventListener('gamepaddisconnected',()=>{gpName='';gpStatus();gpOwn.l=gpOwn.r=false;if(armed())toast('Gamepad lost - use the touch sticks or LAND',3500)});
+function gpPoll(){
+ if(S.gp!=='1'||!navigator.getGamepads)return;
+ let g=null;for(const p of navigator.getGamepads()){if(p&&p.connected){g=p;break}}
+ if(!g)return;
+ const now=performance.now(),dt=Math.min(0.1,(now-(gpPoll.t||now))/1000);gpPoll.t=now;
+ const ax=i=>{const v=g.axes[i]||0,m=Math.abs(v);return m<0.08?0:Math.sign(v)*(m-0.08)/0.92};
+ [['l',ax(0),-ax(1)],['r',ax(2),-ax(3)]].forEach(([k,x,y])=>{
+  const s=ST[k];if(s.id!==null)return;                                  // a finger on that stick wins
+  const act=x!==0||y!==0;if(!act&&!gpOwn[k])return;
+  s.anim&&cancelAnimationFrame(s.anim);
+  const m=Math.hypot(x,y);if(m>1){x/=m;y/=m}
+  s.x=x;if(isSticky(k))s.y=Math.max(-1,Math.min(1,s.y+y*dt*0.9));else s.y=y;
+  gpOwn[k]=act;draw(k)});
+ const b=i=>!!(g.buttons[i]&&g.buttons[i].pressed),edge=i=>b(i)&&!gpPrev[i];
+ if(edge(0)||edge(9)){if($('#sheet').classList.contains('show')){closeSheet();doArm()}else $('#tko').click()}
+ if(edge(1)&&$('#sheet').classList.contains('show'))closeSheet();
+ if(edge(2))$('#mode').click();
+ if(edge(3))$('#spd').click();
+ if(edge(4))$('#taltc').click();
+ if(edge(5))$('#cal').click();
+ if(b(8)){if(!gpBack)gpBack=now;else if(gpBack>0&&now-gpBack>600){gpBack=-1;$('#stop').click()}}else gpBack=0;
+ gpPrev=[];for(let i=0;i<g.buttons.length;i++)gpPrev[i]=b(i)}
+
 /* ---------------- RC frame @ 50 Hz ---------------- */
 function frame(){
+ gpPoll();
  const now=performance.now(),th=ST[thrSide()];                  // Mode 2: L = thr/yaw, R = pitch/roll. Mode 1: L = pitch/yaw, R = thr/roll
  const spd=S.spd?1:S.slow/100;
  const roll=dz(ST.r.x),pitch=dz(S.smode==='2'?ST.r.y:ST.l.y),yaw=dz(ST.l.x);
