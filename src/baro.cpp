@@ -1,4 +1,5 @@
 #include "baro.h"
+#include "sim.h"
 #include <Wire.h>
 #include <math.h>
 
@@ -111,6 +112,11 @@ static bool probe(uint8_t a, uint8_t want) {
 
 bool baroInit(const HwConfig& hw) {
   memset(&g_baroInfo, 0, sizeof g_baroInfo);
+#ifdef FC_SIM
+  s_ok = true; s_type = BARO_BMP280; s_addr = 0x76; g_baroInfo.type = BARO_BMP280; g_baroInfo.addr = 0x76; g_baroInfo.chipId = 0x58;
+  Serial.println("Baro: SIMULATOR (virtual BMP280)");
+  (void)hw; return true;
+#endif
   s_ok = false; s_type = 0; s_fails = 0;
   if (hw.baro == BARO_OFF || hw.pin[F_SDA] == PIN_NONE || hw.pin[F_SCL] == PIN_NONE) return false;
   if (!imuWireStarted()) { Wire.begin(hw.pin[F_SDA], hw.pin[F_SCL], (uint32_t)hw.i2cKhz * 1000u); Wire.setTimeOut(5); }
@@ -137,6 +143,9 @@ bool baroInit(const HwConfig& hw) {
 bool baroPoll(uint32_t now) {
   if (!s_type || now - s_last < 40) return false;                                                  // 25 Hz
   s_last = now;
+#ifdef FC_SIM
+  s_pa = simPressure(); s_tc = simTemperature(); s_ok = true; return true;
+#endif
   uint8_t b[6]; double tC = 0, pPa = 0;
   if (s_type <= BARO_BME280) {
     if (!rdN(s_addr, 0xF7, b, 6)) { if (s_fails < 255 && ++s_fails > 25) s_ok = false; return false; }

@@ -4,6 +4,7 @@
 #include "web_ui.h"
 #include "fly_ui.h"
 #include "rc.h"
+#include "sim.h"
 #include <esp_wifi.h>
 #include <WiFi.h>
 #include <ESPmDNS.h>
@@ -177,6 +178,18 @@ void wifiServerInit(const FcConfig& cfg) {
   server.on("/fly", HTTP_GET, [](AsyncWebServerRequest* r) { r->send_P(200, "text/html", FLY_HTML); });
 
   // ---- hardware / pin map -------------------------------------------------------------
+#ifdef FC_SIM
+  server.on("/api/sim", HTTP_GET, [](AsyncWebServerRequest* r) {         // GET = ground truth + parameters; ?k=name&v=value sets one; ?reset=1 puts the drone back on the ground
+    if (r->hasParam("reset")) simReset();
+    if (r->hasParam("k") && r->hasParam("v") && !simSet(r->getParam("k")->value().c_str(), r->getParam("v")->value().toFloat())) { r->send(400, "application/json", "{\"err\":\"unknown parameter\"}"); return; }
+    SimTruth t; simGetTruth(t);
+    char b[640]; int k = snprintf(b, sizeof b, "{\"sim\":1,\"pos\":[%.2f,%.2f,%.3f],\"vel\":[%.2f,%.2f,%.2f],\"att\":[%.1f,%.1f,%.1f],\"motor\":[%.2f,%.2f,%.2f,%.2f],\"volts\":%.2f,\"ground\":%d,\"p\":",
+                  t.pos[0], t.pos[1], t.pos[2], t.vel[0], t.vel[1], t.vel[2], t.rollDeg, t.pitchDeg, t.yawDeg, t.motor[0], t.motor[1], t.motor[2], t.motor[3], t.volts, t.onGround);
+    k += simGetParams(b + k, sizeof b - k);
+    snprintf(b + k, sizeof b - k, "}");
+    r->send(200, "application/json", b);
+  });
+#endif
   server.on("/api/hw", HTTP_GET, [](AsyncWebServerRequest* r) {
     HwConfig h = g_hw;
     bool def = r->hasParam("def");

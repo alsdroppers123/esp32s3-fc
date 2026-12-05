@@ -1,4 +1,5 @@
 #include "mixer.h"
+#include "sim.h"
 #include "driver/rmt.h"
 
 // Axis convention: +roll = right side down, +pitch = nose up, +yaw = clockwise from above.
@@ -46,6 +47,9 @@ static uint16_t T_BIT, T1H, T0H;                  // RMT ticks @ 80 MHz (12.5 ns
 
 void motorsInit(uint8_t proto) {
   s_proto = proto;
+#ifdef FC_SIM
+  Serial.println("motors: SIMULATED (no pins driven)"); return;
+#endif
   if (proto == PROTO_PWM || proto == PROTO_DUTY) {
     uint32_t hz = proto == PROTO_DUTY ? DUTY_PWM_HZ : 400, bits = proto == PROTO_DUTY ? DUTY_PWM_BITS : 13;
 #if ESP_ARDUINO_VERSION_MAJOR < 3
@@ -90,6 +94,17 @@ static void dshotSend(int i, uint16_t value) {
 }
 
 void motorsWrite(const float v[4]) {
+#ifdef FC_SIM
+  {                                                                // same start-point / cap mapping as the real outputs, then into the physics model
+    float m[4];
+    for (int i = 0; i < 4; i++) {
+      float x = v[i];
+      if (x > 0) { x = s_min + constrain(x, 0.0f, 1.0f) * (1.0f - s_min); if (x > s_cap) x = s_cap; m[i] = (x - s_min) / (1.0f - s_min); }
+      else m[i] = 0;
+    }
+    simMotors(m); return;
+  }
+#endif
   for (int i = 0; i < 4; i++) {
     float x = v[i];
     if (x > 0) { x = s_min + constrain(x, 0.0f, 1.0f) * (1.0f - s_min); if (x > s_cap) x = s_cap; }   // 0 = off, >0 = start point..100 %, capped

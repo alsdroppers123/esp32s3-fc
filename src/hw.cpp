@@ -1,4 +1,5 @@
 #include "hw.h"
+#include "sim.h"
 #include "config.h"
 #include <Preferences.h>
 #include <soc/gpio_reg.h>
@@ -172,6 +173,9 @@ static void statusTask(void*) {
       g_vbatCv = vf < 0.5f ? 0 : (uint16_t)(vf * 100.0f);
       if (!cells && vf > 2.5f) cells = (uint8_t)ceilf(vf / 4.35f);
     }
+#ifdef FC_SIM
+    vf = simBatteryV(); g_vbatCv = (uint16_t)(vf * 100.0f); if (!cells) cells = 1;
+#endif
     const bool lowBat = cells && vf < 3.45f * cells;
 
     // ---- buzzer events
