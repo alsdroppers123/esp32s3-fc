@@ -139,7 +139,7 @@ input[type=range]{width:100%;accent-color:var(--ac)}.val{float:right;color:var(-
  <div class="set"><label>Gamepad <small style="color:var(--dim)" id="gpst">none detected - press a button on it</small></label><div class="seg" data-k="gp"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
  <div class="set"><label>Haptics</label><div class="seg" data-k="hap"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
  <p style="color:var(--dim);font-size:12px;line-height:1.5;margin:14px 0 0">"Centred" maps the stick around the hover throttle you set here. With Altitude hold on (and a barometer fitted) the stick centre holds height and up/down climbs or descends. Losing this page for 0.5 s starts a failsafe landing.</p>
- <p style="color:var(--dim);font-size:12px;line-height:1.5;margin:10px 0 0">Gamepad (any controller your browser recognises, wired or Bluetooth): left / right sticks fly with the layout above (Manual throttle: the stick climbs / descends and stays put when released). A or Start = take off / land (press again to confirm the take-off prompt), B = cancel, X = flight mode, Y = slow / fast, LB = altitude hold, RB = calibrate gyro, hold Back 0.6 s = stop motors.</p>
+ <p style="color:var(--dim);font-size:12px;line-height:1.5;margin:10px 0 0">Gamepad (any controller your browser recognises, wired or Bluetooth): left / right sticks fly with the layout above (Manual throttle: the stick climbs / descends and stays put when released). A or Start = take off / land (press again to confirm the take-off prompt), B = STOP MOTORS (instant), X = flight mode, Y = slow / fast, LB = altitude hold, RB = calibrate gyro.</p>
  <a class="lnk" href="/">Open configurator</a>
 </div>
 
@@ -187,8 +187,8 @@ bindZone($('#zl'),'l');bindZone($('#zr'),'r');
 const dz=v=>Math.abs(v)<0.04?0:(v-Math.sign(v)*0.04)/0.96;
 
 
-/* ---------------- gamepad (Gamepad API, standard mapping: sticks = axes 0-3, A/B/X/Y/LB/RB = buttons 0-5, Back/Start = 8/9) ---------------- */
-const gpOwn={l:false,r:false};let gpPrev=[],gpBack=0,gpName='';
+/* ---------------- gamepad (Gamepad API, standard mapping: sticks = axes 0-3, A/B/X/Y/LB/RB = buttons 0-5, Start = 9) ---------------- */
+const gpOwn={l:false,r:false};let gpPrev=[],gpName='';
 function gpStatus(){const e=$('#gpst');if(e)e.textContent=gpName?gpName.slice(0,40):'none detected - press a button on it'}
 addEventListener('gamepadconnected',e=>{gpName=e.gamepad.id.replace(/\(.*?\)/g,'').trim()||'Gamepad';gpStatus();if(S.gp==='1')toast('Gamepad connected<br>'+gpName.slice(0,40))});
 addEventListener('gamepaddisconnected',()=>{gpName='';gpStatus();gpOwn.l=gpOwn.r=false;if(armed())toast('Gamepad lost - use the touch sticks or LAND',3500)});
@@ -207,12 +207,11 @@ function gpPoll(){
   gpOwn[k]=act;draw(k)});
  const b=i=>!!(g.buttons[i]&&g.buttons[i].pressed),edge=i=>b(i)&&!gpPrev[i];
  if(edge(0)||edge(9)){if($('#sheet').classList.contains('show')){closeSheet();doArm()}else $('#tko').click()}
- if(edge(1)&&$('#sheet').classList.contains('show'))closeSheet();
+ if(edge(1)){closeSheet();$('#stop').click()}                           // B = stop motors (also closes the take-off prompt)
  if(edge(2))$('#mode').click();
  if(edge(3))$('#spd').click();
  if(edge(4))$('#taltc').click();
  if(edge(5))$('#cal').click();
- if(b(8)){if(!gpBack)gpBack=now;else if(gpBack>0&&now-gpBack>600){gpBack=-1;$('#stop').click()}}else gpBack=0;
  gpPrev=[];for(let i=0;i<g.buttons.length;i++)gpPrev[i]=b(i)}
 
 /* ---------------- RC frame @ 50 Hz ---------------- */
