@@ -5,6 +5,8 @@
 static float    s_p0 = 0, s_z = 0, s_vz = 0, s_bias = 0, s_lastPa = 0;
 static uint32_t s_lastBaroMs = 0;
 static bool     s_have = false, s_armed = false;
+static uint8_t  s_bad = 0, s_faults = 0;                              // consecutive baro samples that disagree with the estimate by > 5 m
+static uint32_t s_faultUntil = 0;                       // estimate not trusted until then (accelerometer fault / resync)
 static const float TAU = 1.2f;                          // baro/accel crossover: trust the accelerometer for ~1 s, the barometer beyond
 
 static float paToHeight(float pa) { return 44330.0f * (1.0f - powf(pa / s_p0, 0.190295f)); }
@@ -12,13 +14,14 @@ static float paToHeight(float pa) { return 44330.0f * (1.0f - powf(pa / s_p0, 0.
 void altUpdate(float dt, float aUp, bool armed) {
   s_armed = armed;
   if (!armed) {                                         // on the ground: height is zero by definition, vertical speed too
-    s_z = 0; s_vz = 0; s_bias = 0;
+    s_z = 0; s_vz = 0; s_bias = 0; s_bad = 0; s_faults = 0; s_faultUntil = 0;
     return;
   }
-  const float a = aUp + s_bias;
+  const float a = constrain(aUp, -12.0f, 12.0f) + s_bias;      // vibration / clipping must not look like a big real acceleration
   s_z += s_vz * dt + 0.5f * a * dt * dt;
   s_vz += a * dt;
   s_vz *= (1.0f - 0.02f * dt);                          // slow leak: an accelerometer-only speed must not run away
+  s_vz = constrain(s_vz, -10.0f, 10.0f);
 }
 
 void altBaroSample(float pa) {
@@ -28,18 +31,25 @@ void altBaroSample(float pa) {
     s_p0 += 0.05f * (pa - s_p0);
     return;
   }
-  float err = paToHeight(pa) - s_z;
+  const float bh = paToHeight(pa);
+  float err = bh - s_z;
+  if (fabsf(err) > 5.0f) {                              // estimate and barometer disagree badly: the accelerometer path has gone wrong
+    if (++s_bad >= 10) { s_z = bh; s_vz = 0; s_bias = 0; s_bad = 0; s_faultUntil = millis() + (++s_faults >= 2 ? 3600000u : 2000u); }   // 2nd time: not trusted until disarm   // snap back to the barometer, distrust for 2 s
+    return;
+  }
+  s_bad = 0;
   err = constrain(err, -0.6f, 0.6f);                    // a prop-wash spike moves the estimate by at most this per sample
   const float dtb = 0.04f;
   s_z    += (3.0f / TAU) * err * dtb;
   s_vz   += (3.0f / (TAU * TAU)) * err * dtb;
   s_bias += (1.0f / (TAU * TAU * TAU)) * err * dtb;
   s_bias = constrain(s_bias, -1.5f, 1.5f);
+  if (fabsf(s_bias) > 1.35f) s_faultUntil = millis() + 1000;   // bias pinned at its limit: vibration or a bad accelerometer
 }
 
 float altHeight() { return s_z; }
 float altVspeed() { return s_vz; }
-bool  altValid()  { return s_have && (millis() - s_lastBaroMs) < 300; }
+bool  altValid()  { return s_have && (millis() - s_lastBaroMs) < 300 && (int32_t)(millis() - s_faultUntil) >= 0; }
 
 // ------------------------------------------------------------ Altitude Hold
 static bool  s_on = false, s_moving = false;
