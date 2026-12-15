@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        env: [zero, supermini, xiao, devkitc, generic]
+        env: [zero, supermini, xiao, devkitc, generic, sim]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

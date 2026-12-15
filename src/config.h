@@ -79,6 +79,8 @@ struct Telemetry {
   uint16_t preArm, loopAvgUs, loopMaxUs;
   float alt, vz;                 // fused height above the arming point (m) and vertical speed (m/s)
   uint8_t baroType, altState;    // BARO_* detected (0 = none) / altitude hold: 0 off, 1 holding, 2 degraded (barometer lost)
+  float adaptS[4];               // adaptive PID scales: roll P, roll D, pitch P, pitch D
+  uint8_t adaptMode, adaptStat;  // ADAPT_* / AD_*
 };
 void telPublish(const Telemetry& t);
 void telGet(Telemetry& t);

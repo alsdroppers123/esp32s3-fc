@@ -6,6 +6,7 @@
 //   All sensors are configured for ~1 kHz+ output, gyro +-2000 dps and accel +-8 g (BMI088: +-12 g),
 //   then converted to g and deg/s in the chip frame and rotated to the FLU body frame with g_hw.align.
 #include "imu.h"
+#include "sim.h"
 #include <Wire.h>
 #include <SPI.h>
 #include <Preferences.h>
@@ -443,6 +444,14 @@ bool imuInit(const HwConfig& hw) {
   memset(&g_imuInfo, 0, sizeof g_imuInfo);
   buildRotation(hw.align);
   levelLoad();                                     // saved level reference (only valid for the same mounting option)
+#ifdef FC_SIM
+  buildRotation(0);                                // the virtual sensor already reports in the FLU body frame
+  simInit(); s_type = IMU_MPU6500;
+  g_imuInfo.type = IMU_MPU6500; g_imuInfo.bus = BUS_I2C; g_imuInfo.addr = 0x68; g_imuInfo.whoami = 0x70;
+  Serial.println("IMU: SIMULATOR (virtual MPU-6500) - mounting option ignored");
+  imuGyroCalStart(false);
+  return true;
+#endif
   s_spiHz = (uint32_t)hw.spiMhz * 1000000u;
   const uint8_t* p = hw.pin;
   const bool haveSpi = p[F_SCK] != PIN_NONE && p[F_MISO] != PIN_NONE && p[F_MOSI] != PIN_NONE && p[F_CS] != PIN_NONE;
@@ -628,6 +637,10 @@ static inline float s16(const uint8_t* b, bool be) {
 }
 
 static bool readRaw(float acc[3], float gyr[3]) {
+#ifdef FC_SIM
+  simSensors(acc, gyr);
+  return true;
+#endif
   uint8_t b[14];
   if (s_type == IMU_BMI088) {
     if (!rd(s_dev, 0x02, b, 6, true) || !rd(s_acc, 0x12, b + 6, 6, true)) return false;

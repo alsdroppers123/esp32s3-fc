@@ -1,9 +1,11 @@
 #include "wifi_server.h"
 #include "imu.h"
 #include "baro.h"
+#include "adapt.h"
 #include "web_ui.h"
 #include "fly_ui.h"
 #include "rc.h"
+#include "sim.h"
 #include <esp_wifi.h>
 #include <WiFi.h>
 #include <ESPmDNS.h>
@@ -69,6 +71,13 @@ static void handleCmd(AsyncWebSocketClient* c, char* m) {
       if (!isArmed() && cfgSave(s_cfg)) c->text("{\"ack\":\"Saved to NVS\"}"); else c->text("{\"err\":\"Save failed\"}");
       g_busy = false;
       break;
+    case 'J':                                                // adaptive PID: J0 off, J1 detune only, J2 detune + learn, Jk keep the learned values (disarmed)
+      if (m[1] == 'k') {
+        if (isArmed()) { c->text("{\"err\":\"Land and disarm first\"}"); break; }
+        if (adaptCommit(s_cfg)) { cfgPublish(s_cfg); sendCfg(c); c->text("{\"ack\":\"Learned PID values applied - press Save to keep them\"}"); }
+        else c->text("{\"ack\":\"Nothing learned yet - fly with adaptive PID on first\"}");
+      } else if (m[1] >= '0' && m[1] <= '2') adaptSetMode(m[1] - '0', !isArmed());
+      break;
     case 'K': if (!isArmed()) { g_cmdCalGyro = 1; c->text("{\"ack\":\"Calibrating gyro + level - keep the board still and flat\"}"); } break;
     case 'O': {                                              // O1 = capture level, O2 = capture nose raised -> detected mounting option
       if (isArmed()) break;
@@ -122,19 +131,20 @@ static void onWsEvent(AsyncWebSocket*, AsyncWebSocketClient* c, AwsEventType typ
 
 static void commTask(void*) {
   uint32_t lastClean = 0;
-  char buf[820];
+  char buf[900];
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(25));                           // 40 Hz telemetry
     if (ws.count() && ws.availableForWriteAll()) {           // drop frames rather than queue them
       Telemetry t; telGet(t);
       snprintf(buf, sizeof buf,
         "{\"t\":[%.1f,%.1f,%.1f],\"g\":[%.0f,%.0f,%.0f],\"o\":[%.3f,%.3f,%.3f],\"m\":[%.2f,%.2f,%.2f,%.2f],"
-        "\"rc\":[%u,%u,%u,%u,%u,%u,%u,%u],\"s\":[%u,%u,%u,%u,%u,%u,%u,%u,%u],\"b\":[%u,%d,%u,%u],\"z\":[%.2f,%.2f,%u,%u]}",
+        "\"rc\":[%u,%u,%u,%u,%u,%u,%u,%u],\"s\":[%u,%u,%u,%u,%u,%u,%u,%u,%u],\"b\":[%u,%d,%u,%u],\"z\":[%.2f,%.2f,%u,%u],\"ad\":[%u,%u,%.2f,%.2f,%.2f,%.2f]}",
         t.roll, t.pitch, t.yaw, t.gyro[0], t.gyro[1], t.gyro[2], t.pid[0], t.pid[1], t.pid[2],
         t.motor[0], t.motor[1], t.motor[2], t.motor[3],
         t.rc[0], t.rc[1], t.rc[2], t.rc[3], t.rc[4], t.rc[5], t.rc[6], t.rc[7],
         t.armed, t.mode, t.rcSrc, t.disarmReason, t.preArm, t.gyroCal, t.magCal, t.loopAvgUs, t.loopMaxUs,
-        g_vbatCv, (int)g_linkRssi, g_imuInfo.type, t.failsafe, t.alt, t.vz, t.baroType, t.altState);
+        g_vbatCv, (int)g_linkRssi, g_imuInfo.type, t.failsafe, t.alt, t.vz, t.baroType, t.altState,
+        t.adaptMode, t.adaptStat, t.adaptS[0], t.adaptS[1], t.adaptS[2], t.adaptS[3]);
       ws.textAll(buf);
     }
     if (millis() - lastClean > 1000) {
@@ -177,6 +187,18 @@ void wifiServerInit(const FcConfig& cfg) {
   server.on("/fly", HTTP_GET, [](AsyncWebServerRequest* r) { r->send_P(200, "text/html", FLY_HTML); });
 
   // ---- hardware / pin map -------------------------------------------------------------
+#ifdef FC_SIM
+  server.on("/api/sim", HTTP_GET, [](AsyncWebServerRequest* r) {         // GET = ground truth + parameters; ?k=name&v=value sets one; ?reset=1 puts the drone back on the ground
+    if (r->hasParam("reset")) simReset();
+    if (r->hasParam("k") && r->hasParam("v") && !simSet(r->getParam("k")->value().c_str(), r->getParam("v")->value().toFloat())) { r->send(400, "application/json", "{\"err\":\"unknown parameter\"}"); return; }
+    SimTruth t; simGetTruth(t);
+    char b[640]; int k = snprintf(b, sizeof b, "{\"sim\":1,\"pos\":[%.2f,%.2f,%.3f],\"vel\":[%.2f,%.2f,%.2f],\"att\":[%.1f,%.1f,%.1f],\"motor\":[%.2f,%.2f,%.2f,%.2f],\"volts\":%.2f,\"ground\":%d,\"p\":",
+                  t.pos[0], t.pos[1], t.pos[2], t.vel[0], t.vel[1], t.vel[2], t.rollDeg, t.pitchDeg, t.yawDeg, t.motor[0], t.motor[1], t.motor[2], t.motor[3], t.volts, t.onGround);
+    k += simGetParams(b + k, sizeof b - k);
+    snprintf(b + k, sizeof b - k, "}");
+    r->send(200, "application/json", b);
+  });
+#endif
   server.on("/api/hw", HTTP_GET, [](AsyncWebServerRequest* r) {
     HwConfig h = g_hw;
     bool def = r->hasParam("def");
