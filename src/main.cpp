@@ -7,6 +7,7 @@
 #include "rc.h"
 #include "baro.h"
 #include "alt.h"
+#include "adapt.h"
 #include "wifi_server.h"
 
 volatile bool g_imuOk = false;
@@ -101,7 +102,7 @@ static void flightTask(void*) {
       else if (rcOk && rc[CH_ARM] < 1500)             disarm(DR_SWITCH);
       else if (fabsf(roll) > MAX_TILT_DEG || fabsf(pitch) > MAX_TILT_DEG) disarm(DR_TILT);
     } else if (armHi && pa == PA_ALL) {
-      armed = true; dr = DR_NONE; pidReset();
+      armed = true; dr = DR_NONE; pidReset(); adaptReset();
     }
     g_cmdDisarm = 0;
 
@@ -116,6 +117,9 @@ static void flightTask(void*) {
     }
     float sp[3];
     for (int a = 0; a < 3; a++) sp[a] = rcApplyRates(stick[a], cfg.rcRate[a], cfg.superRate[a], cfg.expo[a]);
+    const float ref[3] = {                                          // what the PILOT is asking for (not the attitude feedback): used to tell a manoeuvre from a shake
+      mode == MODE_ANGLE ? constrain(stick[0] * cfg.angleMax * cfg.angleStrength, -LEVEL_RATE_LIMIT, LEVEL_RATE_LIMIT) : sp[0],
+      mode == MODE_ANGLE ? constrain(stick[1] * cfg.angleMax * cfg.angleStrength, -LEVEL_RATE_LIMIT, LEVEL_RATE_LIMIT) : sp[1], sp[2] };
     if (mode != MODE_ACRO) {
       const float att[2] = {roll, pitch};
       float defl = fmaxf(fabsf(stick[0]), fabsf(stick[1]));
@@ -135,7 +139,11 @@ static void flightTask(void*) {
     if (armed) thrOut = altHoldRun(dt, thr, rcOk && !fs && rc[CH_ALTHOLD] > 1700, roll, pitch, cfg, &ahState);
     else altHoldReset();
 
-    pidUpdate(cfg, dt, sp, d.rate, armed && thrOut > 0.05f, sat, pidOut, gyroF);
+    if (adaptActive() && armed) {                                    // live adaptive PID: run the loop on a scaled copy of the config
+      FcConfig ce = cfg; adaptApply(ce);
+      pidUpdate(ce, dt, sp, d.rate, thrOut > 0.05f, sat, pidOut, gyroF);
+      adaptUpdate(dt, ref, gyroF, thrOut > 0.15f);
+    } else pidUpdate(cfg, dt, sp, d.rate, armed && thrOut > 0.05f, sat, pidOut, gyroF);
 
     if (armed) {
       sat = mixerRun(thrOut, pidOut, cfg.airmode, cfg.idlePct, motors);
@@ -153,6 +161,7 @@ static void flightTask(void*) {
       for (int i = 0; i < 8; i++) T.rc[i] = rc[i];
       T.armed = armed; T.mode = mode; T.rcSrc = src; T.disarmReason = dr; T.preArm = pa;
       T.alt = altHeight(); T.vz = altVspeed(); T.baroType = baroHealthy() ? g_baroInfo.type : 0; T.altState = ahState;
+      T.adaptS[0] = adaptScaleP(0); T.adaptS[1] = adaptScaleD(0); T.adaptS[2] = adaptScaleP(1); T.adaptS[3] = adaptScaleD(1); T.adaptMode = adaptMode(); T.adaptStat = adaptStatus();
       T.gyroCal = imuCalStatus(); T.magCal = imuMagCalActive(); T.failsafe = fs;
       T.loopAvgUs = workSum / n; T.loopMaxUs = workMax;
       telPublish(T);
@@ -170,6 +179,7 @@ void setup() {
   statusInit();                                      // LED / buzzer / battery (Core 0)
 
   g_imuOk = imuInit(g_hw);
+  adaptInit();
   baroInit(g_hw);                                    // optional barometer on the same I2C pins (altitude display + hold)
   // The flight task always runs: without an IMU it can never arm, but the bench motor test still works.
   if (!g_imuOk) Serial.println("IMU init failed - arming disabled, motor test still available. Fix the IMU pins in the web UI.");

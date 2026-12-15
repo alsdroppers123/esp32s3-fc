@@ -114,6 +114,11 @@ button.b.pri{background:linear-gradient(135deg,#ffc44d,var(--amber))}
 </div></section>
 
 <section id="pid" class="tab">
+<div class="qs" id="adc" style="margin-top:12px"><div class="t">Adaptive PID <span style="color:var(--dim);font-weight:400;font-size:13px">- live, during flight</span></div>
+<div class="hwgrid"><label>Mode<select id="adMode"><option value="0">Off</option><option value="1">Detune only - lowers gain when it shakes</option><option value="2">Detune + learn - also raises P while it is calm</option></select></label></div>
+<div id="adOut" style="font-size:14px;line-height:1.6;margin:6px 0"></div>
+<button class="b" id="adKeep">Keep learned values</button>
+<p style="color:var(--dim);font-size:12px;margin:6px 0 0">While armed and flying, the controller watches roll and pitch for a sustained shake: a slow 2-9 Hz wobble lowers P, a fast buzz lowers D, in small steps (never below 60 % P / 50 % D). With "learn" it creeps P up again only while it is calm and never past the point that last shook. Your saved values are not touched: after landing press <b>Keep learned values</b>, then Save. It resets to your saved tune each time you arm. It cannot fix vibration, a bent prop or a weak battery.</p></div>
 <div class="qs" id="qs"><div class="t">Quick-start tune</div>
 <div class="hwgrid">
 <label>Motor / build type<select id="qsType"></select></label>
@@ -348,7 +353,15 @@ function conn(){ws=new WebSocket('ws://'+location.host+'/ws');
  ws.onclose=()=>{$('#link').textContent='offline';$('#link').className='pill';mtOn=false;$('#mten').checked=false;setTimeout(conn,1000)};
  ws.onmessage=e=>{const d=JSON.parse(e.data);
   if(d.cfg){cfg=d.cfg;loaded=true;for(const i in ctl)ctl[i].set(cfg[i]);drawRates()}
-  else if(d.t)onTel(d);else if(d.ori!==undefined)oriDone(d.ori);else if(d.ack){toast(d.ack);if(/Level captured/.test(d.ack)){oriStep=1;$('#ori').textContent='2) Raised nose - detect'}}else if(d.err)toast('Error: '+d.err)}}
+  else if(d.t){onTel(d);adUpdate(d)}else if(d.ori!==undefined)oriDone(d.ori);else if(d.ack){toast(d.ack);if(/Level captured/.test(d.ack)){oriStep=1;$('#ori').textContent='2) Raised nose - detect'}}else if(d.err)toast('Error: '+d.err)}}
+
+
+/* ---- adaptive PID card ---- */
+const AD_ST=['Calm - no change','Learning: raising P slowly','Shake detected: lowering gain','Limit reached - the shake is not a gain problem (check props, vibration, battery)'];
+function adUpdate(d){if(!d.ad)return;const a=d.ad,sel=$('#adMode');if(document.activeElement!==sel)sel.value=a[0];
+ $('#adOut').innerHTML=a[0]===0?'<span style="color:var(--dim)">Off</span>':'Roll P <b>'+Math.round(a[2]*100)+'%</b> D <b>'+Math.round(a[3]*100)+'%</b> &middot; Pitch P <b>'+Math.round(a[4]*100)+'%</b> D <b>'+Math.round(a[5]*100)+'%</b> &middot; '+AD_ST[a[1]]}
+$('#adMode').onchange=()=>send('J'+$('#adMode').value);
+$('#adKeep').onclick=()=>send('Jk');
 
 /* ---------- ui wiring ---------- */
 $$('#nav button').forEach(b=>b.onclick=()=>{$$('#nav button').forEach(x=>x.classList.toggle('on',x===b));
@@ -459,7 +472,7 @@ $('#hwSave').onclick=()=>hwSave(false);$('#hwSaveR').onclick=()=>hwSave(true);
 fetch('/api/hw').then(r=>r.json()).then(j=>{IMUS=j.imus||IMUS;HWDET=j.det}).catch(()=>{});
 
 /* ---- Simulator card: only exists in the "sim" firmware build (/api/sim answers there, 404 otherwise) ---- */
-(()=>{const SL=[['vib','Vibration (g at full throttle)',0,0.6,0.01],['accbias','Accelerometer fault (m/s2, vertical)',-8,8,0.1],['baronoise','Barometer noise (Pa)',0,10,0.1],['baro_wash','Prop wash on barometer (Pa)',-15,15,0.5],['wind','Wind (m/s)',-5,5,0.1],['twr','Thrust-to-weight',1.5,4,0.05],['mass','Mass (g)',40,300,5],['sag','Battery sag (V)',0,1,0.05]];
+(()=>{const SL=[['vib','Vibration (g at full throttle)',0,0.6,0.01],['accbias','Accelerometer fault (m/s2, vertical)',-8,8,0.1],['baronoise','Barometer noise (Pa)',0,10,0.1],['baro_wash','Prop wash on barometer (Pa)',-15,15,0.5],['wind','Wind (m/s)',-5,5,0.1],['twr','Thrust-to-weight',1.5,4,0.05],['mass','Mass (g)',40,300,5],['sag','Battery sag (V)',0,1,0.05],['delay','Motor latency (ms) - more makes a tune shake',0,40,1]];
  let P={},busy=0;const g=id=>document.getElementById(id);
  const set=(k,v)=>fetch('/api/sim?k='+k+'&v='+v).catch(()=>{});
  function build(){const c=g('simcard');c.style.display='';c.className='dock';

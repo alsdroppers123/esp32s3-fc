@@ -19,6 +19,7 @@ static float P_baroWash = 3.0f;         // Pa added at full throttle (prop wash 
 static float P_gyroNoise = 0.15f;       // deg/s rms
 static float P_wind = 0.0f;             // m/s steady wind from the north (world +y), a drag force on the airframe
 static float P_sag = 0.35f;             // volts of pack sag at full throttle
+static float P_delay = 8.0f;            // ms of pure delay between a motor command and the motor (ESC / driver / filter latency)
 static uint8_t P_dead = 0;              // bit i set = motor i+1 has failed
 
 static const float ARM = 0.042f;        // motor distance from the centre along each axis, m
@@ -30,6 +31,7 @@ static const float ANG_DAMP = 0.6f;     // angular damping, 1/s
 
 static float q[4], pos[3], vel[3], w[3];     // attitude (body->world), position, velocity (world), body rates rad/s
 static float cmd[4], spin[4];                 // commanded / actual motor output 0..1
+static float hist[64][4]; static uint8_t hidx = 0;     // command history for the delay line (one entry per physics step, ~1 ms)
 static float volts = 4.15f, battDrain = 0;
 static float aSpec[3];                        // specific force in the body frame, m/s^2
 static bool  onGround = true;
@@ -55,6 +57,7 @@ void simReset() {
   q[0] = 1; q[1] = q[2] = q[3] = 0;
   for (int i = 0; i < 3; i++) { pos[i] = vel[i] = w[i] = 0; }
   for (int i = 0; i < 4; i++) cmd[i] = spin[i] = 0;
+  memset(hist, 0, sizeof hist);
   volts = 4.15f; battDrain = 0; onGround = true; pOffset = 0; lastUs = 0;
   aSpec[0] = aSpec[1] = 0; aSpec[2] = G;
 }
@@ -68,8 +71,11 @@ static void step(float dt) {
   const float Tmax = P_mass * G * P_twr * 0.25f;
   const float k = 1.0f - expf(-dt / TAU_M);
   float F[4], Ft = 0, mean = 0;
+  for (int i = 0; i < 4; i++) hist[hidx][i] = cmd[i];
+  const uint8_t dsteps = (uint8_t)constrain(P_delay + 0.5f, 0.0f, 60.0f), didx = (uint8_t)((hidx - dsteps) & 63);
+  hidx = (uint8_t)((hidx + 1) & 63);
   for (int i = 0; i < 4; i++) {
-    const float c = (P_dead >> i & 1) ? 0.0f : cmd[i];
+    const float c = (P_dead >> i & 1) ? 0.0f : hist[didx][i];
     spin[i] += (c - spin[i]) * k;
     F[i] = Tmax * spin[i] * vf; Ft += F[i]; mean += spin[i] * 0.25f;
   }
@@ -146,8 +152,8 @@ void simGetTruth(SimTruth& t) {
 }
 
 int simGetParams(char* b, size_t n) {
-  return snprintf(b, n, "{\"mass\":%.3f,\"twr\":%.2f,\"vib\":%.3f,\"accbias\":%.2f,\"baronoise\":%.2f,\"baro_wash\":%.2f,\"gyronoise\":%.2f,\"wind\":%.2f,\"sag\":%.2f,\"dead\":%u}",
-                  P_mass, P_twr, P_vib, P_accBias, P_baroNoise, P_baroWash, P_gyroNoise, P_wind, P_sag, P_dead);
+  return snprintf(b, n, "{\"mass\":%.3f,\"twr\":%.2f,\"vib\":%.3f,\"accbias\":%.2f,\"baronoise\":%.2f,\"baro_wash\":%.2f,\"gyronoise\":%.2f,\"wind\":%.2f,\"sag\":%.2f,\"delay\":%.0f,\"dead\":%u}",
+                  P_mass, P_twr, P_vib, P_accBias, P_baroNoise, P_baroWash, P_gyroNoise, P_wind, P_sag, P_delay, P_dead);
 }
 
 bool simSet(const char* k, float v) {
@@ -160,6 +166,7 @@ bool simSet(const char* k, float v) {
   else if (!strcmp(k, "gyronoise")) P_gyroNoise = constrain(v, 0.0f, 5.0f);
   else if (!strcmp(k, "wind"))      P_wind = constrain(v, -10.0f, 10.0f);
   else if (!strcmp(k, "sag"))       P_sag = constrain(v, 0.0f, 1.5f);
+  else if (!strcmp(k, "delay"))     P_delay = constrain(v, 0.0f, 60.0f);
   else if (!strcmp(k, "dead"))      P_dead = (uint8_t)constrain(v, 0.0f, 15.0f);
   else return false;
   return true;
