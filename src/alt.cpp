@@ -1,4 +1,5 @@
 #include "alt.h"
+#include <Preferences.h>
 #include <math.h>
 
 // ------------------------------------------------------------ estimator
@@ -96,4 +97,15 @@ float altHoldRun(float dt, float thrIn, bool req, float roll, float pitch, const
   const bool sat = out > 0.95f || out < 0.05f;
   if (!sat) s_I = constrain(s_I + c.altVelI * ve * dt, -0.3f, 0.3f);    // learns the real hover throttle (battery sag, weight)
   return constrain(out, 0.05f, 0.95f);
+}
+
+static volatile bool s_tiltOn = true;
+void tiltCompInit() { Preferences p; if (p.begin("tcmp", true)) { s_tiltOn = p.getUChar("on", 1) != 0; p.end(); } }
+bool tiltCompEnabled() { return s_tiltOn; }
+void tiltCompSet(bool on, bool persist) { s_tiltOn = on; if (!persist) return; Preferences p; if (p.begin("tcmp", false)) { p.putUChar("on", on ? 1 : 0); p.end(); } }
+float tiltCompApply(float thr, float rollDeg, float pitchDeg) {
+  if (!s_tiltOn || thr < 0.05f) return thr;                                   // nothing to compensate at (near) zero throttle
+  const float cs = cosf(rollDeg * 0.01745329f) * cosf(pitchDeg * 0.01745329f);
+  const float g = 1.0f / fmaxf(cs, 0.8f);                                      // +25 % at most (about 37 deg of combined tilt)
+  return fminf(thr * g, 1.0f);
 }

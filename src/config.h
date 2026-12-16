@@ -78,6 +78,7 @@ struct Telemetry {
   uint8_t armed, mode, rcSrc, disarmReason, gyroCal, magCal, failsafe;
   uint16_t preArm, loopAvgUs, loopMaxUs;
   float alt, vz;                 // fused height above the arming point (m) and vertical speed (m/s)
+  uint8_t tiltComp;              // tilt throttle compensation on
   uint8_t baroType, altState;    // BARO_* detected (0 = none) / altitude hold: 0 off, 1 holding, 2 degraded (barometer lost)
 };
 void telPublish(const Telemetry& t);

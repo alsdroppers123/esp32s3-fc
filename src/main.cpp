@@ -133,6 +133,7 @@ static void flightTask(void*) {
     // Altitude Hold (AUX3 high): the throttle stick becomes a climb-rate command around the hover throttle
     float thrOut = thr; uint8_t ahState = 0;
     if (armed) thrOut = altHoldRun(dt, thr, rcOk && !fs && rc[CH_ALTHOLD] > 1700, roll, pitch, cfg, &ahState);
+    if (armed && ahState == 0 && mode != MODE_ACRO) thrOut = tiltCompApply(thrOut, roll, pitch);   // altitude hold does its own tilt compensation
     else altHoldReset();
 
     pidUpdate(cfg, dt, sp, d.rate, armed && thrOut > 0.05f, sat, pidOut, gyroF);
@@ -152,7 +153,7 @@ static void flightTask(void*) {
       for (int i = 0; i < 4; i++) T.motor[i] = motors[i];
       for (int i = 0; i < 8; i++) T.rc[i] = rc[i];
       T.armed = armed; T.mode = mode; T.rcSrc = src; T.disarmReason = dr; T.preArm = pa;
-      T.alt = altHeight(); T.vz = altVspeed(); T.baroType = baroHealthy() ? g_baroInfo.type : 0; T.altState = ahState;
+      T.alt = altHeight(); T.vz = altVspeed(); T.baroType = baroHealthy() ? g_baroInfo.type : 0; T.altState = ahState; T.tiltComp = tiltCompEnabled();
       T.gyroCal = imuCalStatus(); T.magCal = imuMagCalActive(); T.failsafe = fs;
       T.loopAvgUs = workSum / n; T.loopMaxUs = workMax;
       telPublish(T);
@@ -170,6 +171,7 @@ void setup() {
   statusInit();                                      // LED / buzzer / battery (Core 0)
 
   g_imuOk = imuInit(g_hw);
+  tiltCompInit();
   baroInit(g_hw);                                    // optional barometer on the same I2C pins (altitude display + hold)
   // The flight task always runs: without an IMU it can never arm, but the bench motor test still works.
   if (!g_imuOk) Serial.println("IMU init failed - arming disabled, motor test still available. Fix the IMU pins in the web UI.");
