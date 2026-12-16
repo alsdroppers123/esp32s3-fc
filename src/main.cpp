@@ -133,8 +133,8 @@ static void flightTask(void*) {
     // Altitude Hold (AUX3 high): the throttle stick becomes a climb-rate command around the hover throttle
     float thrOut = thr; uint8_t ahState = 0;
     if (armed) thrOut = altHoldRun(dt, thr, rcOk && !fs && rc[CH_ALTHOLD] > 1700, roll, pitch, cfg, &ahState);
-    if (armed && ahState == 0 && mode != MODE_ACRO) thrOut = tiltCompApply(thrOut, roll, pitch);   // altitude hold does its own tilt compensation
     else altHoldReset();
+    if (armed && ahState == 0 && mode != MODE_ACRO) thrOut = tiltCompApply(thrOut, roll, pitch);   // altitude hold does its own tilt compensation
 
     pidUpdate(cfg, dt, sp, d.rate, armed && thrOut > 0.05f, sat, pidOut, gyroF);
 
