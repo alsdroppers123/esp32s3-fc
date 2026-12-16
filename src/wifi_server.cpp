@@ -1,4 +1,5 @@
 #include "alt.h"
+#include "trim.h"
 #include "wifi_server.h"
 #include "imu.h"
 #include "baro.h"
@@ -71,6 +72,7 @@ static void handleCmd(AsyncWebSocketClient* c, char* m) {
       g_busy = false;
       break;
     case 'T': tiltCompSet(m[1] != '0', !isArmed()); break;                // T1 / T0: tilt throttle compensation on / off
+    case 'N': { float r = 0, f = 0; if (sscanf(m + 1, "%f %f", &r, &f) == 2) trimSet(r, f); break; }   // N rollRight pitchFwd (deg)
     case 'K': if (!isArmed()) { g_cmdCalGyro = 1; c->text("{\"ack\":\"Calibrating gyro + level - keep the board still and flat\"}"); } break;
     case 'O': {                                              // O1 = capture level, O2 = capture nose raised -> detected mounting option
       if (isArmed()) break;
@@ -124,19 +126,20 @@ static void onWsEvent(AsyncWebSocket*, AsyncWebSocketClient* c, AwsEventType typ
 
 static void commTask(void*) {
   uint32_t lastClean = 0;
-  char buf[860];
+  char buf[900];
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(25));                           // 40 Hz telemetry
+    trimFlush(!isArmed());                                   // persist trim changes only while disarmed (flash writes stall the cache)
     if (ws.count() && ws.availableForWriteAll()) {           // drop frames rather than queue them
       Telemetry t; telGet(t);
       snprintf(buf, sizeof buf,
         "{\"t\":[%.1f,%.1f,%.1f],\"g\":[%.0f,%.0f,%.0f],\"o\":[%.3f,%.3f,%.3f],\"m\":[%.2f,%.2f,%.2f,%.2f],"
-        "\"rc\":[%u,%u,%u,%u,%u,%u,%u,%u],\"s\":[%u,%u,%u,%u,%u,%u,%u,%u,%u],\"b\":[%u,%d,%u,%u],\"z\":[%.2f,%.2f,%u,%u],\"tc\":%u}",
+        "\"rc\":[%u,%u,%u,%u,%u,%u,%u,%u],\"s\":[%u,%u,%u,%u,%u,%u,%u,%u,%u],\"b\":[%u,%d,%u,%u],\"z\":[%.2f,%.2f,%u,%u],\"tc\":%u,\"tr\":[%.2f,%.2f]}",
         t.roll, t.pitch, t.yaw, t.gyro[0], t.gyro[1], t.gyro[2], t.pid[0], t.pid[1], t.pid[2],
         t.motor[0], t.motor[1], t.motor[2], t.motor[3],
         t.rc[0], t.rc[1], t.rc[2], t.rc[3], t.rc[4], t.rc[5], t.rc[6], t.rc[7],
         t.armed, t.mode, t.rcSrc, t.disarmReason, t.preArm, t.gyroCal, t.magCal, t.loopAvgUs, t.loopMaxUs,
-        g_vbatCv, (int)g_linkRssi, g_imuInfo.type, t.failsafe, t.alt, t.vz, t.baroType, t.altState, t.tiltComp);
+        g_vbatCv, (int)g_linkRssi, g_imuInfo.type, t.failsafe, t.alt, t.vz, t.baroType, t.altState, t.tiltComp, trimRoll(), trimPitch());
       ws.textAll(buf);
     }
     if (millis() - lastClean > 1000) {

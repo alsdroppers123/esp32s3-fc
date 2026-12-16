@@ -7,6 +7,7 @@
 #include "rc.h"
 #include "baro.h"
 #include "alt.h"
+#include "trim.h"
 #include "wifi_server.h"
 
 volatile bool g_imuOk = false;
@@ -117,7 +118,7 @@ static void flightTask(void*) {
     float sp[3];
     for (int a = 0; a < 3; a++) sp[a] = rcApplyRates(stick[a], cfg.rcRate[a], cfg.superRate[a], cfg.expo[a]);
     if (mode != MODE_ACRO) {
-      const float att[2] = {roll, pitch};
+      const float att[2] = {roll - trimRoll(), pitch + trimPitch()};   // trim shifts the level point (+roll = lean right, +pitch = lean forward)
       float defl = fmaxf(fabsf(stick[0]), fabsf(stick[1]));
       for (int a = 0; a < 2; a++) {
         if (mode == MODE_ANGLE) {
@@ -172,6 +173,7 @@ void setup() {
 
   g_imuOk = imuInit(g_hw);
   tiltCompInit();
+  trimInit();
   baroInit(g_hw);                                    // optional barometer on the same I2C pins (altitude display + hold)
   // The flight task always runs: without an IMU it can never arm, but the bench motor test still works.
   if (!g_imuOk) Serial.println("IMU init failed - arming disabled, motor test still available. Fix the IMU pins in the web UI.");

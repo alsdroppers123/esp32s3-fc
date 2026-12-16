@@ -137,6 +137,7 @@ input[type=range]{width:100%;accent-color:var(--ac)}.val{float:right;color:var(-
  <div class="set"><label>Landing time <span class="val" id="vland"></span></label><input type="range" min="2" max="8" step="0.5" data-k="land"></div>
  <div class="set"><label>Altitude hold <small style="color:var(--dim)">(needs a barometer; also the ALT button on the screen)</small></label><div class="seg" data-k="alt"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
  <div class="set"><label>Gamepad <small style="color:var(--dim)" id="gpst">none detected - press a button on it</small></label><div class="seg" data-k="gp"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+ <div class="set"><label>Trim <small style="color:var(--dim)">(shifts the level point; roll + = lean right, pitch + = lean forward)</small> <span class="val" id="vtrim"></span></label><div class="seg" id="trimbtns"><button data-a="r" data-d="-0.2">Roll &larr;</button><button data-a="r" data-d="0.2">Roll &rarr;</button><button data-a="f" data-d="-0.2">Pitch &darr;</button><button data-a="f" data-d="0.2">Pitch &uarr;</button><button data-a="z" data-d="0">Zero</button></div></div>
  <div class="set"><label>Haptics</label><div class="seg" data-k="hap"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
  <p style="color:var(--dim);font-size:12px;line-height:1.5;margin:14px 0 0">"Centred" maps the stick around the hover throttle you set here. With Altitude hold on (and a barometer fitted) the stick centre holds height and up/down climbs or descends. Losing this page for 0.5 s starts a failsafe landing.</p>
  <p style="color:var(--dim);font-size:12px;line-height:1.5;margin:10px 0 0">Gamepad (any controller your browser recognises, wired or Bluetooth): left / right sticks fly with the layout above (Manual throttle: the stick climbs / descends and stays put when released). A or Start = take off / land (press again to confirm the take-off prompt), B = STOP MOTORS (instant), X = flight mode, Y = slow / fast, LB = altitude hold, RB = calibrate gyro.</p>
@@ -285,7 +286,7 @@ bindSettings();
 /* ---------------- telemetry + link ---------------- */
 function conn(){ws=new WebSocket('ws://'+location.host+'/ws');
  ws.onopen=()=>{live=true};ws.onclose=()=>{live=false;T=null;armReq=false;phase='idle';setTimeout(conn,800)};
- ws.onmessage=e=>{let d;try{d=JSON.parse(e.data)}catch(x){return}if(d.t){T=d;lastMsg=performance.now();status()}else if(d.err)toast(d.err)}}
+ ws.onmessage=e=>{let d;try{d=JSON.parse(e.data)}catch(x){return}if(d.t){T=d;lastMsg=performance.now();status();if(d.tr){const v=document.getElementById('vtrim');if(v)v.textContent='R '+d.tr[0].toFixed(1)+' / P '+d.tr[1].toFixed(1)}}else if(d.err)toast(d.err)}}
 function status(){
  const s=T.s,b=T.b||[0,0,0,0],st=$('#st');let txt,cl;
  if(b[3]){txt='Failsafe landing';cl='st-bad'}
@@ -347,4 +348,5 @@ $('#rotX').onclick=()=>{$('#rot').style.display='none'};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&(armed()||armReq)){/* frames stop -> FC failsafe lands */}});
 document.addEventListener('contextmenu',e=>e.preventDefault());
 ui();rs();hud();conn();
+document.getElementById('trimbtns').onclick=e=>{const b=e.target.closest('button');if(!b||!T||!T.tr)return;let r=T.tr[0],f=T.tr[1];if(b.dataset.a==='z'){r=0;f=0}else if(b.dataset.a==='r')r+=+b.dataset.d;else f+=+b.dataset.d;r=Math.max(-10,Math.min(10,r));f=Math.max(-10,Math.min(10,f));T.tr=[r,f];send('N '+r.toFixed(2)+' '+f.toFixed(2));document.getElementById('vtrim').textContent='R '+r.toFixed(1)+' / P '+f.toFixed(1)};
 </script></body></html>)HTML";

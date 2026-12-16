@@ -191,6 +191,10 @@ function num(i,min,max,step){const d=document.createElement('span');d.className=
  n.onchange=()=>{r.value=n.value;cfg[i]=+n.value;push()};
  ctl[i]={set:v=>{r.value=n.value=v}};return d}
 function tcBox(){const c=document.createElement('input');c.type='checkbox';c.id='tcBox';c.onchange=()=>send('T'+(c.checked?1:0));return c}
+function trimCtl(ax){const d=document.createElement('span'),n=document.createElement('input');n.type='number';n.step='0.1';n.min=-10;n.max=10;n.value=0;n.style.width='5em';n.id='trim'+ax;
+ const go=()=>{const o=$('#trim'+(1-ax));send('N '+(+$('#trim0').value||0)+' '+(+$('#trim1').value||0))};
+ const b=(t,dv)=>{const e=document.createElement('button');e.textContent=t;e.onclick=()=>{n.value=(Math.round(((+n.value||0)+dv)*10)/10);go()};return e};
+ n.onchange=go;d.append(b('-0.5',-.5),b('-0.1',-.1),n,b('+0.1',.1),b('+0.5',.5));return d}
 function chk(i){const c=document.createElement('input');c.type='checkbox';c.onchange=()=>{cfg[i]=c.checked?1:0;push()};ctl[i]={set:v=>c.checked=!!v};return c}
 function sel(i,o){const s=document.createElement('select');s.style.width='auto';s.innerHTML=o.map((x,k)=>`<option value=${k}>${x}</option>`).join('');
  s.onchange=()=>{cfg[i]=+s.value;push()};ctl[i]={set:v=>s.value=v};return s}
@@ -202,7 +206,7 @@ box.append(tbl('PID gains (Betaflight units)',['P','I','D','FF'],AX.map((n,a)=>[
 box.append(tbl('Rates (Betaflight type)',['RC rate','Super rate','Expo'],AX.map((n,a)=>[n,[num(12+a,.1,3,.01),num(15+a,0,.95,.01),num(18+a,0,1,.01)]])));
 box.append(tbl('Filters and leveling',['Value'],[['Gyro low-pass (Hz)',[num(21,20,400,5)]],['D-term low-pass (Hz)',[num(22,20,300,5)]],['RC smoothing (Hz)',[num(23,10,150,5)]],
  ['Angle strength',[num(24,1,12,.1)]],['Max angle (deg)',[num(25,10,60,1)]],['I-term limit',[num(26,50,500,10)]],['Motor idle (%)',[num(27,0,15,.5)]],['Mahony Kp',[num(29,.1,5,.1)]]]));
-box.append(tbl('Options',['Value'],[['Airmode',[chk(28)]],['Use magnetometer in yaw',[chk(30)]],['Tilt throttle compensation (Angle / Horizon)',[tcBox()]],['Motor output (applies after reboot)',[sel(31,['DShot300','DShot150','PWM 400 Hz (ESC 1000-2000 us)','Duty PWM 20 kHz (0-3.3 V, brushed / MOSFET)'])]],['Motor output cap (% of full)',[num(32,20,100,5)]],['Motor start point (% where it begins to spin)',[num(33,0,90,1)]]]));
+box.append(tbl('Options',['Value'],[['Airmode',[chk(28)]],['Use magnetometer in yaw',[chk(30)]],['Tilt throttle compensation (Angle / Horizon)',[tcBox()]],['Roll trim (deg, + = hover leaning right)',[trimCtl(0)]],['Pitch trim (deg, + = hover leaning forward)',[trimCtl(1)]],['Motor output (applies after reboot)',[sel(31,['DShot300','DShot150','PWM 400 Hz (ESC 1000-2000 us)','Duty PWM 20 kHz (0-3.3 V, brushed / MOSFET)'])]],['Motor output cap (% of full)',[num(32,20,100,5)]],['Motor start point (% where it begins to spin)',[num(33,0,90,1)]]]));
 box.append(tbl('Altitude hold - switch AUX3 high (needs a BMP280 / BME280 / BMP388 / BMP390)',['Value'],[['Hover throttle (%)',[num(34,20,80,1)]],['Max climb rate (m/s)',[num(35,0.3,3,0.1)]],['Height P',[num(36,0.3,3,0.1)]],['Climb-rate P',[num(37,0.05,1,0.01)]],['Climb-rate I (learns the hover throttle)',[num(38,0,1,0.01)]]]));
 
 function rate(s,rr,su,ex){const a=Math.abs(s);if(ex>0)s=s*a*a*a*ex+s*(1-ex);if(rr>2)rr+=14.54*(rr-2);let r=200*rr*s;if(su>0)r/=Math.min(1,Math.max(.01,1-a*su));return Math.max(-1998,Math.min(1998,r))}
@@ -324,7 +328,7 @@ $('#hmot').innerHTML=[3,1,2,0].map(i=>`<div class=g><div class=gb><u id=hm${i}><
 $('#rxbars').innerHTML=CH.map((n,i)=>`<div class=bar><span>${n}</span><i><u id=rx${i}></u></i><span id=rv${i}>-</span></div>`).join('');
 $('#mbars').innerHTML=MN.map((n,i)=>`<div class="bar m"><span>${n}</span><span class=ctl><input type=range id=ms${i} min=0 max=1000 step=5 value=0 style="width:100%;accent-color:var(--amber)"></span><span id=mv${i}>0%</span></div>`).join('')
  +'<div style="color:var(--dim);font-size:13px">Actual output</div>'+[0,1,2,3].map(i=>`<div class="bar m"><span>M${i+1}</span><i><u id=mo${i}></u></i><span id=mp${i}></span></div>`).join('');
-function onTel(d){T=d;const s=d.s,armed=s[0];{const tb=$('#tcBox');if(tb&&d.tc!==undefined&&document.activeElement!==tb)tb.checked=!!d.tc}
+function onTel(d){T=d;const s=d.s,armed=s[0];{const tb=$('#tcBox');if(tb&&d.tc!==undefined&&document.activeElement!==tb)tb.checked=!!d.tc}if(d.tr)for(const k of[0,1]){const t=$('#trim'+k);if(t&&document.activeElement!==t)t.value=d.tr[k]}
  $('#arm').textContent=armed?'ARMED':'DISARMED';$('#arm').className='pill '+(armed?'bad':'');
  $('#mode').textContent=['ACRO','ANGLE','HORIZON'][s[1]];$('#mode').className='pill amb';
  $('#hmode').textContent=['ACRO','ANGLE','HORIZON'][s[1]];$('#hstate').textContent=armed?'ARMED':'DISARMED';$('#hero').classList.toggle('armed',!!armed);
