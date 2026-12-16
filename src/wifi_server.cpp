@@ -1,3 +1,4 @@
+#include "alt.h"
 #include "wifi_server.h"
 #include "imu.h"
 #include "baro.h"
